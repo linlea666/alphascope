@@ -14,15 +14,18 @@ GONE = (*FINAL, "expired")  # an expired draft is old news: new facts do not bri
 CARRY = ("draft_ready", "in_review", "changes_requested", "approved", "stale")
 
 
-def carry(s: Session, article_id: int) -> str | None:
+def carry(s: Session, article_id: int, edit=None) -> str | None:
     """The current text as a new version on the event's latest facts, the article keeping its status and shelf life.
+    `edit`, when given, changes every part of the text on the way (publish.service drops a stale "刚刚").
     Returns why it does not hold any more (the article is then left stale), or None."""
     from nr.articles import versions
     a = s.execute(text("SELECT status, expires_at FROM article WHERE id = :a"), {"a": article_id}).mappings().one()
     v = versions.current_version(s, article_id)
+    ed = edit or (lambda t: t)
     s.execute(text("UPDATE article SET status = 'stale' WHERE id = :a"), {"a": article_id})  # editable for the save
     out = versions.save_version(s, article_id, versions.Draft(
-        body=v["body"], headline=v["headline"], alt_headlines=v["alt_headlines"], thread=v["thread"], angle=v["angle"],
+        body=ed(v["body"]), headline=ed(v["headline"]), alt_headlines=v["alt_headlines"],
+        thread=[ed(t) for t in v["thread"]] if v["thread"] else v["thread"], angle=v["angle"],
         added_value=v["added_value"], difference_from_others=v["difference_from_others"],
         why_shareable=v["why_shareable"], risks=v["risks"], facts_used=v["facts_used"], why_now=v["why_now"],
         open_question=v["open_question"], lede_fact_ids=v["lede_fact_ids"], card_template=v["card_template"],

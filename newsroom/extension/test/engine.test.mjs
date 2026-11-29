@@ -107,3 +107,13 @@ test('an answer that is cut off or is not Newsroom\'s is an error, never data (n
   await E.tick('test');
   assert.equal(mem.state.state, 'error');
 });
+
+test('a post that went out from here is never taken again, even while Newsroom still lists it', async () => {
+  const now = Date.now();
+  reset({ me: 'PerpSleuth', posted: { 1: { url: 'https://x.com/PerpSleuth/status/1', at: now } } });
+  assert.equal((await E.choose([post(1), post(2)], S, now)).post.article_id, 2);
+  reset({ me: 'PerpSleuth', alerts: [{ id: 'a', kind: 'unrecorded', article_id: 3 }], history: [{ kind: 'published', article_id: 4 }] });
+  assert.equal((await E.choose([post(3), post(4), post(5)], S, now)).post.article_id, 5);
+  reset({ me: 'PerpSleuth', history: [{ kind: 'published', article_id: 6 }] });
+  assert.equal((await E.choose([post(6)], S, now)).state, 'waiting');
+});

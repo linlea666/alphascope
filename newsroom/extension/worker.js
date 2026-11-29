@@ -1,6 +1,6 @@
 // Wakes the publisher: when the browser starts, every 30 seconds (the shortest alarm a browser allows), and through
 // the long poll in between. The browser may stop this worker whenever it is idle; all state is in storage.
-import { browserName, flushOutbox, heartbeat, listen, resolve, tick } from './engine.js';
+import { browserName, flushOutbox, heartbeat, listen, rereport, resolve, tick } from './engine.js';
 import { DEFAULT_BASE, Newsroom, OLD_BASES } from './lib/api.js';
 import * as store from './lib/store.js';
 
@@ -66,6 +66,11 @@ async function handle(m) {
     case 'dismiss': {
       const { alerts } = await store.get('alerts');
       await store.set({ alerts: alerts.filter((a) => a.id !== m.id) });
+      return {};
+    }
+    case 'rereport': {
+      const s = await store.settings();
+      await rereport(new Newsroom(s.base, s.token), m.id);
       return {};
     }
     case 'retry': {

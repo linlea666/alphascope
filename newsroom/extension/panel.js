@@ -77,6 +77,7 @@ async function render() {
         if (confirm('请先在 X 上确认这篇确实没有发出。确定吗？')) await send('resolve', { id: a.id, notPosted: true });
       });
     } else {
+      if (a.kind === 'unrecorded' && a.url) act(el(box, 'button', '重新回传'), () => send('rereport', { id: a.id }));
       act(el(box, 'button', '知道了', 'quiet'), () => send('dismiss', { id: a.id }));
     }
   }

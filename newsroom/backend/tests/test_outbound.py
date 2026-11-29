@@ -183,3 +183,51 @@ def test_a_card_shared_by_both_languages_is_served_to_either_scoped_token(client
         tok = client.post("/api/api-tokens", json={"name": f"only {acc}", "account_ids": [acc]}, headers=h).json()["token"]
         r = client.get(f"/api/feed/assets/{mid}", headers={"Authorization": f"Bearer {tok}"})
         assert r.status_code == 200, (acc, r.text)
+
+
+def _approved_text_becomes(sf, art, body):
+    """What time does to an approved text: the words stay, what they claim stops holding."""
+    with sf() as s:
+        cols = [c for c in s.execute(text("""SELECT column_name FROM information_schema.columns
+                                             WHERE table_name = 'article_version' ORDER BY ordinal_position""")).scalars()
+                if c not in ("id", "body", "version_no", "created_at")]
+        vid = s.execute(text(f"""INSERT INTO article_version ({", ".join(cols)}, body, version_no)
+                                 SELECT {", ".join(cols)}, :b, version_no + 1 FROM article_version
+                                 WHERE id = (SELECT current_version_id FROM article WHERE id = :a) RETURNING id"""),
+                        {"b": body, "a": art}).scalar_one()
+        s.execute(text("UPDATE article SET current_version_id = :v WHERE id = :a"), {"v": vid, "a": art})
+        s.commit()
+
+
+def test_a_stale_just_now_is_dropped_before_posting_and_other_failures_go_to_a_person(client, sf):
+    from tests.test_publish_center import ZH
+    nr, art = ready(sf)
+    h = login(client, "chief")
+    bot = {"Authorization": "Bearer " + client.post("/api/api-tokens", json={"name": "edge"}, headers=h).json()["token"]}
+    _approved_text_becomes(sf, art, "刚刚，" + ZH)  # no recent observation in these facts: "刚刚" no longer holds
+    r = client.post(f"/api/feed/{art}/claim", headers=bot)
+    assert r.status_code == 200, r.text
+    assert "刚刚" not in r.json()["post"]["posts"][0] and r.json()["post"]["posts"][0].startswith(ZH[:6])
+    with sf() as s:
+        assert s.execute(text("SELECT status FROM article WHERE id = :a"), {"a": art}).scalar() == "approved"
+        assert s.execute(text("SELECT count(*) FROM audit_log WHERE action = 'article.recency_dropped'")).scalar() == 1
+    _approved_text_becomes(sf, art, ZH + "稳赚")  # a wording the guard stops: no robot posts it
+    assert client.post(f"/api/feed/{art}/claim", headers=bot).status_code == 409
+    with sf() as s:
+        status, why = s.execute(text("SELECT status, stale_reason FROM article WHERE id = :a"), {"a": art}).one()
+    assert status == "stale" and "ADVICE_OR_GUARANTEE" in why
+
+
+def test_a_post_a_robot_took_is_recorded_even_if_its_text_no_longer_holds(client, sf):
+    from tests.test_publish_center import ZH
+    nr, art = ready(sf)
+    h = login(client, "chief")
+    bot = {"Authorization": "Bearer " + client.post("/api/api-tokens", json={"name": "edge"}, headers=h).json()["token"]}
+    assert client.post(f"/api/feed/{art}/claim", headers=bot).status_code == 200
+    _approved_text_becomes(sf, art, "刚刚，" + ZH)  # it went out, and only then stopped holding
+    r = client.post(f"/api/feed/{art}/result", json={"ok": True, "x_url": "https://x.com/alphascope_cn/status/1860000000000000077"},
+                    headers=bot)
+    assert r.status_code == 200, r.text
+    assert r.json()["guard"] == "fail"  # recorded, with what the check says now
+    with sf() as s:
+        assert s.execute(text("SELECT status FROM article WHERE id = :a"), {"a": art}).scalar() == "published"

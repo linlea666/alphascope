@@ -170,6 +170,12 @@ def claim(article_id: int, authorization: str | None = Header(None), s: Session 
                 {"a": article_id})
     if not fresh["ok"]:
         raise HTTPException(409, "the facts changed after approval: review again")
+    # the text itself, checked now: a stale "just now" is dropped; anything else sends the post to a person
+    if failed := pub.ready_to_post(s, article_id):
+        s.commit()
+        raise HTTPException(409, "the text no longer holds: " + "; ".join(
+            f"{f['code']} {f.get('text') or ''}".strip() for f in failed[:4]))
+    r = one(s, READY + " AND a.id = :a", {"now": t_now, "a": article_id})  # the text it posts, as checked
     s.execute(text("UPDATE article SET claimed_by_token = :t, claimed_at = :n WHERE id = :a"),
               {"t": t["id"], "n": t_now, "a": article_id})
     audit.record(s, "feed.claim", "article", article_id, actor_kind="system", account_id=r["account_id"],

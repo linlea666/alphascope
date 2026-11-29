@@ -16,6 +16,7 @@ export const DEFAULTS = {
   pace: {},                   // per X handle: {next: ms, times: [ms...]}
   holds: {},                  // per account handle: {until: ms, reason}
   skip: {},                   // per article id: {until: ms, reason}
+  posted: {},                 // article id -> {url, at}: went out from here, never taken again whatever the server says
   me: null,                   // the X handle logged in here, as last read
   fails: 0,                   // failures in a row; two pause everything
   accounts: [],               // the accounts this token posts for, from the last heartbeat

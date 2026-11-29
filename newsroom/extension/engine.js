@@ -62,8 +62,13 @@ async function cycle() {
 
 /** The first post that may go now: not skipped or held, in time, for the X account logged in here, and paced. */
 export async function choose(posts, s, now = Date.now()) {
-  const { pace, holds, skip, me } = await store.get('pace', 'holds', 'skip', 'me');
-  const live = posts.filter((p) => p.account.platform === 'x' && !(skip[p.article_id]?.until > now)
+  const { pace, holds, skip, me, posted: sent, history, alerts } = await store.get('pace', 'holds', 'skip', 'me', 'posted',
+    'history', 'alerts');
+  // a post that went out from here (or may have) is never taken again, even while Newsroom still lists it as ready
+  // (its record was refused or is still on its way): one post on X, never two
+  const out = new Set([...Object.keys(sent).map(Number), ...history.filter((h) => h.kind === 'published').map((h) => h.article_id),
+    ...alerts.filter((a) => a.kind === 'uncertain' || a.kind === 'unrecorded').map((a) => a.article_id)]);
+  const live = posts.filter((p) => p.account.platform === 'x' && !out.has(p.article_id) && !(skip[p.article_id]?.until > now)
     && !(holds[p.account.handle]?.until > now) && (!p.expires_at || Date.parse(p.expires_at) - now > MIN_LEFT));
   let mine = me ? live.filter((p) => allowed(p).includes(me.toLowerCase())) : live;
   // what we remember of the login may be old (the account was switched on X): try one, the post reads the real login
@@ -275,6 +280,9 @@ async function resume(nr, s, job) {
 
 async function posted(nr, job, url, pressedAt, note = '') {
   const result = { ok: true, x_url: url, published_at: new Date(pressedAt || Date.now()).toISOString(), final_text: null };
+  const { posted: sent } = await store.get('posted');
+  const keep = Object.entries(sent).sort((a, b) => b[1].at - a[1].at).slice(0, 499);
+  await store.set({ posted: { ...Object.fromEntries(keep), [job.article_id]: { url, at: Date.now() } } });
   await enqueue({ article_id: job.article_id, result, tries: 0, last: 0 });
   const { pace } = await store.get('pace');
   const h = (job.me || job.post.account.handle).toLowerCase();
@@ -326,8 +334,8 @@ async function flush(nr, force) {
     if (!item.result.ok) continue;  // a hand-back nobody can take any more: nothing to do
     if (r.status === 409 && /article is published/.test(d)) continue;  // recorded already (by hand, say)
     if (r.status === 404 || r.status === 409) {  // facts changed, guard failed: a person decides
-      await store.alert({ kind: 'unrecorded', article_id: item.article_id, url: item.result.x_url,
-        text: `帖子已发出，但 Newsroom 不登记：${d}。请到 Newsroom 处理（可能需要删帖）` });
+      await store.alert({ kind: 'unrecorded', article_id: item.article_id, url: item.result.x_url, result: item.result,
+        text: `帖子已发出，但 Newsroom 不登记：${d}。可以点「重新回传」再试一次；还不行请到 Newsroom 处理` });
       await notify('已发出但未登记', `#${item.article_id}：${d}`);
       continue;
     }
@@ -488,4 +496,15 @@ export async function listen() {
       if (r.body.new.length) tick('new post');
     }
   } finally { polling = false; }
+}
+
+/** Sends an unrecorded post's result again (Newsroom refused it before; it may take it now). */
+export async function rereport(nr, alertId) {
+  const { alerts } = await store.get('alerts');
+  const a = alerts.find((x) => x.id === alertId);
+  if (!a) return;
+  const result = a.result || { ok: true, x_url: a.url, published_at: new Date(a.at).toISOString(), final_text: null };
+  await store.set({ alerts: alerts.filter((x) => x.id !== alertId) });
+  await enqueue({ article_id: a.article_id, result, tries: 0, last: 0 });
+  await flushOutbox(nr, true);
 }

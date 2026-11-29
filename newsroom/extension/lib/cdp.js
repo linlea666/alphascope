@@ -17,6 +17,7 @@ chrome.debugger.onDetach.addListener((source, reason) => {
 });
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const CREATE = /\/graphql\/[^/]+\/(CreateTweet|CreateNoteTweet)\b/;
 
 export class Tab {
   constructor(tabId) {
@@ -24,6 +25,7 @@ export class Tab {
     this.detached = null;
     this.created = [];        // CreateTweet answers in order: {reply: bool, id, handle, error}
     this.pending = new Map(); // requestId -> {reply}
+    this.caught = new Set();  // Network requestIds whose answer Fetch already read
   }
 
   static async attach(tabId) {
@@ -32,6 +34,9 @@ export class Tab {
     tabs.set(tabId, t);
     await t.send('Page.enable');
     await t.send('Network.enable');
+    // X's answer to a new post, read as it arrives (reading it after the page got it can fail: "No resource with
+    // given identifier found"); Network events stay as the fallback
+    await t.send('Fetch.enable', { patterns: [{ urlPattern: '*/graphql/*Create*Tweet*', requestStage: 'Response' }] }).catch(() => {});
     await t.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
     await t.send('Page.setWebLifecycleState', { state: 'active' }).catch(() => {});
     // a desktop-sized page whatever the window (a side panel or a small window makes X switch to its narrow layout,
@@ -140,11 +145,12 @@ export class Tab {
   // ---- what X answered when we posted ----
 
   event(method, p) {
-    if (method === 'Network.requestWillBeSent' && /\/graphql\/[^/]+\/CreateTweet/.test(p.request.url)) {
+    if (method === 'Fetch.requestPaused') return this.paused(p);
+    if (method === 'Network.requestWillBeSent' && CREATE.test(p.request.url) && !this.caught.has(p.requestId)) {
       let reply = false;
       try { reply = !!JSON.parse(p.request.postData || '{}').variables?.reply; } catch { /* body not shown */ }
       this.pending.set(p.requestId, { reply });
-    } else if (method === 'Network.loadingFinished' && this.pending.has(p.requestId)) {
+    } else if (method === 'Network.loadingFinished' && this.pending.has(p.requestId) && !this.caught.has(p.requestId)) {
       const req = this.pending.get(p.requestId);
       this.pending.delete(p.requestId);
       this.send('Network.getResponseBody', { requestId: p.requestId })
@@ -154,6 +160,23 @@ export class Tab {
       const req = this.pending.get(p.requestId);
       this.pending.delete(p.requestId);
       this.created.push({ ...req, error: '网络失败：' + p.errorText, unknown: true });
+    }
+  }
+
+  /** A GraphQL answer held for us: a new post's is read, then every answer goes on to the page unchanged. */
+  async paused(p) {
+    try {
+      if (CREATE.test(p.request.url) && p.responseStatusCode) {
+        let reply = false;
+        try { reply = !!JSON.parse(p.request.postData || '{}').variables?.reply; } catch { /* body not shown */ }
+        const b = await this.send('Fetch.getResponseBody', { requestId: p.requestId }).catch(() => null);
+        if (b) {
+          if (p.networkId) { this.caught.add(p.networkId); this.pending.delete(p.networkId); }
+          this.created.push({ reply, ...parseCreated(b.base64Encoded ? atob(b.body) : b.body) });
+        }
+      }
+    } finally {
+      await this.send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
     }
   }
 

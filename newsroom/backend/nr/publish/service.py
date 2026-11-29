@@ -199,6 +199,44 @@ def hard_findings(report: dict) -> list[dict]:
     return [f for f in report["findings"] if f["severity"] == "fail" and f["code"] != "NEAR_DUPLICATE"]
 
 
+# "刚刚" / "just now" holds for a few hours after the move was seen (guard RECENT_HOURS); an approved post that
+# waited longer for its robot goes out without the word rather than not at all
+STALE_RECENCY = re.compile(r"(?:刚刚|刚才)[，,]?\s*|\b(?:just now|moments ago)\b[,]?\s*", re.I)
+
+
+def drop_recency(t: str | None) -> str | None:
+    if not t:
+        return t
+    out = STALE_RECENCY.sub("", t)
+    # a line that began with the word begins with what followed it
+    return "\n".join(ln[:1].upper() + ln[1:] if ln[:1].isascii() else ln for ln in out.split("\n")).strip()
+
+
+def ready_to_post(s: Session, article_id: int) -> list[dict]:
+    """The check right before a robot posts: the approved text on the latest facts, now. A "just now" that went
+    stale is taken out (a new version, the post stays approved); anything else that fails is returned, and the
+    article goes to a person with the reason."""
+    art = versions.load(s, article_id)
+    v = versions.current_version(s, article_id)
+    hard = hard_findings(check_posted(s, art, v, None)[1])
+    if hard and all(f["code"] == "RECENCY_STALE" for f in hard):
+        from nr.articles.stale import carry
+        why = carry(s, article_id, edit=drop_recency)
+        audit.record(s, "article.recency_dropped", "article", article_id, actor_kind="system", account_id=art["account_id"],
+                     after={"version": versions.current_version(s, article_id)["id"], "failed": why})
+        if why is None:
+            return []
+        hard = [{"code": "AFTER_EDIT", "text": why}]
+    if hard:
+        reason = "checked before posting and the text no longer holds: " + "; ".join(
+            f"{f['code']} {f.get('text') or ''}".strip() for f in hard[:4])
+        s.execute(text("UPDATE article SET status = 'stale', stale_reason = :r, claimed_by_token = NULL WHERE id = :a"),
+                  {"r": reason[:500], "a": article_id})
+        audit.record(s, "article.stale", "article", article_id, actor_kind="system", account_id=art["account_id"],
+                     after={"reason": reason})
+    return hard
+
+
 def mark_published(s: Session, article_id: int, user_id: int, x_url: str | None, published_at: datetime, now: datetime,
                    final_text: str | None = None, channel: str = "manual", reply_url: str | None = None,
                    api_token_id: int | None = None, allow_expired: bool = False, claimed: bool = False) -> int:
@@ -208,7 +246,8 @@ def mark_published(s: Session, article_id: int, user_id: int, x_url: str | None,
     art = versions.load(s, article_id)
     if art["status"] == "expired" and not allow_expired:
         raise HTTPException(409, "this draft expired: confirm that you still posted it")
-    if art["status"] not in ("approved", "expired"):
+    # a robot's claimed post may have been sent back to a person (facts moved) while it was going out: it is out
+    if art["status"] not in ("approved", "expired", *(("stale", "draft_ready", "in_review", "changes_requested") if claimed else ())):
         raise HTTPException(409, f"article is {art['status']}, only approved articles can be published")
     blockers = [] if claimed else publish_blockers(s, art["account_id"], now)
     if blockers:
@@ -218,10 +257,12 @@ def mark_published(s: Session, article_id: int, user_id: int, x_url: str | None,
     if published_at > now + timedelta(minutes=5):
         raise HTTPException(422, "published_at is in the future")
     v = versions.current_version(s, article_id)
-    if art["gate_status"] != "pass" or v["fact_packet_id"] != art["current_fact_packet_id"]:
+    if not claimed and (art["gate_status"] != "pass" or v["fact_packet_id"] != art["current_fact_packet_id"]):
         raise HTTPException(409, "the facts changed after approval: review again")
     posted, report, matches = check_posted(s, art, v, final_text)
-    if hard_findings(report):
+    # a robot's post was checked when it took it (ready_to_post); it is on X now, so it is recorded with what the
+    # check says today rather than lost to Newsroom (and listed as ready, for another robot to post it twice)
+    if hard_findings(report) and not claimed:
         raise HTTPException(409, {"message": "the posted text fails the claims guard", "guard": report})
     h = hashlib.sha256(posted.encode()).hexdigest()
     assets = list(s.execute(text("""SELECT id FROM media_asset WHERE fact_packet_id = :p AND template_key = :t
