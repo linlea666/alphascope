@@ -16,10 +16,14 @@ export const SEL = {
 
 /** Page side: finds the element for `kind` (the i-th box), tags it data-asp="<kind><i>" and says whether it did. */
 export const tagEl = (kind, i = '') => {
-  const scope = document.querySelector('[role="dialog"]') || document;
+  // the open dialog (the composer); without one, the page's main column (a post page's own reply box)
+  const scope = document.querySelector('[role="dialog"]') || document.querySelector('main') || document;
   const byId = (id) => scope.querySelector(`[data-testid="${id}"]`);
-  const byWords = (re) => [...scope.querySelectorAll('button, [role="button"]')]
-    .filter((b) => re.test(((b.innerText || '').trim() || b.getAttribute('aria-label') || '').trim()));
+  // a button by the words it shows; only a button without words by its label (a post's reply icon is labelled
+  // "回复" but shows a count, so it is never taken for the reply box's "回复" button)
+  const byWords = (re) => [...scope.querySelectorAll('button, [role="button"]')].filter((b) => re.test((b.innerText || '').trim()));
+  const byLabel = (re) => [...scope.querySelectorAll('button, [role="button"]')]
+    .filter((b) => !(b.innerText || '').trim() && re.test(b.getAttribute('aria-label') || ''));
   let el = null;
   // an editor of any kind (a rich-text box, a plain-text one, a textarea), the innermost and visible ones in order
   const boxes = () => [...scope.querySelectorAll('textarea, [contenteditable], [role="textbox"]')]
@@ -29,7 +33,7 @@ export const tagEl = (kind, i = '') => {
   if (kind === 'box') el = byId(`tweetTextarea_${i}`) || boxes()[i];
   else if (kind === 'post') el = byId('tweetButton') || byId('tweetButtonInline')
     || byWords(/^(发帖|全部发帖|发布|回复|Post|Post all|Reply)$/i).pop();
-  else if (kind === 'add') el = byId('addButton') || byWords(/^(添加帖子|添加|Add post|Add)$/i)[0];
+  else if (kind === 'add') el = byId('addButton') || byWords(/^(添加帖子|Add post)$/i)[0] || byLabel(/^(添加帖子|添加|Add post|Add)$/i)[0];
   else if (kind === 'file') el = scope.querySelector('input[data-testid="fileInput"]') || scope.querySelector('input[type="file"]');
   else if (kind === 'attach') el = byId('attachments') || scope.querySelector('img[src^="blob:"], video[src^="blob:"]');
   else if (kind === 'reply') el = document.querySelector('article [data-testid="reply"]')
@@ -227,12 +231,12 @@ export async function pressPost(tab) {
   await tab.click(SEL.post);
 }
 
-/** Opens the reply composer under a post we just made and types the reply. Posts nothing. */
+/** Types the reply into the reply box under a post we just made (the post page's own box, not the reply icon's
+ *  dialog, which opens late and left the text in the wrong box). Posts nothing. */
 export async function composeReply(tab, url, text) {
   await tab.navigate(url);
-  await find(tab, 'reply', '', '主帖页面的「回复」按钮');
-  await tab.click(SEL.replyIcon);
-  await find(tab, 'box', 0, '评论输入框');
+  await find(tab, 'reply', '', '主帖页面');  // the post is on the page
+  await find(tab, 'box', 0, '评论输入框（帖子下方「发布你的回复」）');
   await fill(tab, 0, text);
   await waitReady(tab, 20000, '评论的「回复」按钮可用');
 }
