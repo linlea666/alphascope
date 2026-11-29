@@ -11,7 +11,6 @@ export const SEL = {
   add: '[data-asp="add"]',
   post: '[data-asp="post"]',
   file: '[data-asp="file"]',
-  replyIcon: '[data-asp="reply"]',
 };
 
 /** Page side: finds the element for `kind` (the i-th box), tags it data-asp="<kind><i>" and says whether it did. */
@@ -36,9 +35,6 @@ export const tagEl = (kind, i = '') => {
   else if (kind === 'add') el = byId('addButton') || byWords(/^(添加帖子|Add post)$/i)[0] || byLabel(/^(添加帖子|添加|Add post|Add)$/i)[0];
   else if (kind === 'file') el = scope.querySelector('input[data-testid="fileInput"]') || scope.querySelector('input[type="file"]');
   else if (kind === 'attach') el = byId('attachments') || scope.querySelector('img[src^="blob:"], video[src^="blob:"]');
-  else if (kind === 'reply') el = document.querySelector('article [data-testid="reply"]')
-    || [...document.querySelectorAll('article button, article [role="button"]')]
-      .find((b) => /回复|Reply/i.test(b.getAttribute('aria-label') || ''));
   const tag = `${kind}${i}`;
   document.querySelectorAll(`[data-asp="${tag}"]`).forEach((n) => n !== el && n.removeAttribute('data-asp'));
   if (!el) return false;
@@ -231,25 +227,39 @@ export async function pressPost(tab) {
   await tab.click(SEL.post);
 }
 
-/** Types the reply into the reply box under a post we just made (the post page's own box, not the reply icon's
- *  dialog, which opens late and left the text in the wrong box). Posts nothing. */
+/** Opens X's own reply composer for a post we just made, with the reply already in it (X's Web Intent:
+ *  x.com/intent/post?in_reply_to=…&text=…, the same on every version of the page), and checks the text. Posts nothing.
+ *  (The post page's reply icon opened its dialog late, and its inline box kept Reply disabled.) */
 export async function composeReply(tab, url, text) {
-  await tab.navigate(url);
-  await find(tab, 'reply', '', '主帖页面');  // the post is on the page
-  await find(tab, 'box', 0, '评论输入框（帖子下方「发布你的回复」）');
-  await fill(tab, 0, text);
+  const id = (url.match(/\/status\/(\d+)/) || [])[1];
+  if (!id) throw new StepError(`主帖链接里读不到帖子编号：${url}`);
+  await tab.navigate(`https://x.com/intent/post?in_reply_to=${id}&text=${encodeURIComponent(text)}`);
+  await find(tab, 'box', 0, '评论输入框（X 的回复窗口）');
+  await sleep(800);
+  if (norm(await tab.eval(readBox, SEL.box(0))) !== norm(text)) {  // the intent did not fill it: type it ourselves
+    await tab.click(SEL.box(0));
+    await tab.clear();
+    await fill(tab, 0, text);
+  }
   await waitReady(tab, 20000, '评论的「回复」按钮可用');
 }
 
 /** Looks on the account's own page for a post that starts like `text`; its link, or null. */
 export async function findOwnPost(tab, handle, text) {
   await tab.navigate(`https://x.com/${handle}`);
-  await tab.waitFor(() => document.querySelectorAll('article').length > 0, [],
+  await tab.waitFor((h) => document.querySelectorAll(`article, a[href*="/${h}/status/" i]`).length > 0, [handle],
     { timeout: 40000, what: '账号主页的帖子' }).catch(() => null);
   await sleep(1500);
   return tab.eval((h, head) => {
     const n = (s) => (s || '').normalize('NFC').replace(/\s+/g, ' ').trim();
-    for (const a of document.querySelectorAll('article')) {
+    // a redesigned page may not use <article>: the block around each link to one of this account's posts
+    const cards = document.querySelectorAll('article').length ? [...document.querySelectorAll('article')]
+      : [...document.querySelectorAll(`a[href^="/${h}/status/" i]`)].map((l) => {
+        let b = l;
+        for (let k = 0; k < 8 && b.parentElement && !n(b.innerText).includes(head); k++) b = b.parentElement;
+        return b;
+      });
+    for (const a of cards) {
       // the post's text; a redesigned page without the testid: the whole card, so the text is somewhere inside it
       const t = a.querySelector('[data-testid="tweetText"]');
       const link = a.querySelector('a[href*="/status/"] time')?.closest('a')
