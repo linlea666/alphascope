@@ -125,6 +125,17 @@ def test_an_extension_waits_for_new_posts_and_reports_how_it_is(client, sf):
     tokens = client.get("/api/api-tokens", headers=h).json()
     assert tokens[0]["client_state"]["x_handle"] == "PerpSleuth" and tokens[0]["heartbeat_at"]
     assert client.get("/api/publish", headers=h).json()["robots"][0]["client_state"]["state"] == "idle"
+    assert r.json()["others_ready"] == []  # a token for every account: nothing is someone else's
+    # a token for the English account sees that the Chinese post waits for the other browser
+    en = {"Authorization": "Bearer " + client.post("/api/api-tokens", json={"name": "edge", "account_ids": [nr["en"]]},
+                                                   headers=h).json()["token"]}
+    with sf() as s:
+        handle = s.execute(text("SELECT acc.handle FROM article a JOIN editorial_account acc ON acc.id = a.account_id "
+                                "WHERE a.id = :a"), {"a": art}).scalar()
+    beat = client.post("/api/feed/heartbeat", json={"state": "waiting"}, headers=en).json()
+    assert beat["others_ready"] == [{"handle": handle, "n": 1}]
+    robots = {r["name"]: r["waiting"] for r in client.get("/api/publish", headers=h).json()["robots"]}
+    assert robots == {"chrome": 1, "edge": 0}  # an offline extension with posts waiting stands out in the center
 
 
 def test_a_claim_is_refused_before_posting_and_a_claimed_post_is_recorded_after(client, sf):

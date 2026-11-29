@@ -215,6 +215,82 @@ HOUSE_EN_V2 = {
 }
 
 
+
+# ---- 2026-11-29 (later): no sample notes, a liquidation line where it fits, and a plain alert for English ---------
+# Rankings keep a short scope that changes from post to post, never a wallet count; an open position's liquidation
+# price gets its own line in the alert-type voices; "北京时间" goes on every Chinese X voice's avoid list. These are
+# new versions (seed numbers them after whatever exists), built from the latest seeded text of each style.
+LIQ_ZH = "还持有的仓位（开仓、加仓、反手），事实里有 position.liq_px 时，可以单独一行写强平价（「强平价 {强平价}」），数字照抄事实。"
+LIQ_EN = ("For a position still open (open, add, flip) with position.liq_px in the packet, give the liquidation price its "
+          "own line (\"Liquidation: {liq price}\"), copied from the facts.")
+
+
+def _latest_seed(key: str) -> dict:
+    st = dict(next(x for x in HOUSE + HOUSE_V2 if x["key"] == key))
+    if key in HOUSE_EN_V2:
+        st["examples"] = HOUSE_EN_V2[key]
+    return st
+
+
+def _next(key: str, guide: str | None = None, examples: list[str] | None = None, extra_avoid=()) -> dict:
+    st = _latest_seed(key)
+    st.pop("version", None)
+    if guide is not None:
+        st["guide"] = guide
+    if examples is not None:
+        st["examples"] = examples
+    st["forbidden"] = list(st["forbidden"]) + [w for w in extra_avoid if w not in st["forbidden"]]
+    return st
+
+
+_ZH_AVOID = ["北京时间"]
+HOUSE_V3 = [
+    _next("zh_whale_alert", _latest_seed("zh_whale_alert")["guide"] + LIQ_ZH,
+          ["🚨 鲸鱼警报\n\n{短地址} 刚刚把 $BTC 空单加到 {金额}\n追踪到的第 {名次} 大空单\n\n强平价 {强平价}\n\n他知道些什么？",
+           "突发：一头巨鲸刚刚开出 {金额} 的 $ETH 多单，{杠杆} 杠杆\n\n强平价 {强平价}，离现价只有 {距离}\n\n这次扛得住吗？"], _ZH_AVOID),
+    _next("en_whale_alert", _latest_seed("en_whale_alert")["guide"] + " " + LIQ_EN),
+    _next("zh_degen", extra_avoid=_ZH_AVOID),
+    _next("zh_dossier", _latest_seed("zh_dossier")["guide"] + LIQ_ZH, extra_avoid=_ZH_AVOID),
+    _next("en_dossier", _latest_seed("en_dossier")["guide"] + " " + LIQ_EN),
+    _next("zh_crowd",
+          "讲对立：这头巨鲸站在哪边，我们盯着的其他人、尤其是择时高手站在哪边。用排名和人数制造反差，最后问谁会是对的。"
+          "排名带一个短范围（「监测范围内」「追踪到的」「我们盯的巨鲸里」），每篇换着说；不报我们追踪了多少地址，"
+          "不写样本说明，不能说全网。",
+          ["巨鲸 vs 择时高手 ⚔️\n\n{短地址} 刚刚把 $ETH 空单加到 {金额}，监测范围内第 {名次} 大\n\n"
+           "但 {人数} 位择时高手里，{多头人数} 位在做多\n\n谁会是对的？",
+           "{短地址} 的 $BTC 多单 {金额}，在我们盯的巨鲸里排第 {名次}\n\n站在他这边的择时高手只有 {人数} 位\n\n他是先知还是孤勇？"],
+          _ZH_AVOID),
+    _next("en_crowd",
+          "Make it a face-off: which side the whale is on, which side the other whales we watch and the proven timers "
+          "are on. A ranking gets a short scope that changes from post to post (\"we're tracking\", \"we monitor\", "
+          "\"among the whales we watch\"); never a wallet count or a sample disclaimer, never 'the market'.",
+          ["Whale vs the smart money ⚔️\n\n{short address} is now the #{rank} $ETH short we're tracking\n\nBut {n} of "
+           "the proven timers are long\n\nWho's right?",
+           "{short address} holds the #{rank} $BTC long among the whales we watch: {amount}\n\nOnly {n} proven timers "
+           "are on his side\n\nGenius or just early?"]),
+    _next("zh_outcome", extra_avoid=_ZH_AVOID),
+    _next("zh_one_liner", "一到两行，让配图说话。只写最硬的一个事实和一个数字；还持有的仓位有强平价时，第二行可以只写「强平价 {强平价}」。",
+          ["🐋 {短地址} 刚刚开出 {金额} $HYPE 空单，{杠杆}", "🐋 {短地址} 的 $BTC 多单加到 {金额}\n强平价 {强平价}"], _ZH_AVOID),
+    _next("en_one_liner", "One or two lines and let the card speak: the single hardest fact and one number. For a "
+                          "position still open, line two can be just its liquidation price.",
+          ["🐋 {short address} just opened a {amount} $HYPE short at {leverage}",
+           "🐋 {short address} just took his $BTC long to {amount}\nLiquidation: {liq price}"]),
+    _next("zh_portfolio", extra_avoid=_ZH_AVOID),
+]
+# the way the big alert accounts post next to a screenshot: two flat lines, size and leverage, then the liquidation
+CLEAN = [
+    _house("clean_alert", "en", "Clean alert",
+           "Plain and flat, the way the big alert accounts post next to a screenshot: no hook word, no emoji, no "
+           "question, no adjectives. Call the trader 'Someone' (the card shows the wallet). Line one: 'Someone opened "
+           "a {amount} $COIN short with {leverage} leverage.' - the full dollar figure, rounded to the thousand "
+           "($59,487,000). Then a blank line and 'Liquidation Price: {liq price}'. Say 'opened' only when the packet "
+           "shows an observed open; otherwise 'is holding' or 'just added to'. Without position.liq_px the second line "
+           "is 'Leverage: {leverage}' and line one leaves the leverage out.",
+           {"lines": "2", "emoji": "0", "cashtag": True, "closing": "none", "prefer_hooks": ["sheer_size", "near_liquidation"]},
+           ["Someone opened a {amount} $BTC short with {leverage} leverage.\n\nLiquidation Price: {liq price}",
+            "Someone just added to a {amount} $ETH long with {leverage} leverage.\n\nLiquidation Price: {liq price}"]),
+]
+
 # ---- 2026-11-29: an account turns on the house styles it posts in (editorial_account.enabled_styles holds base keys,
 # without the language) and only those produce posts for it. What each one fits: event classes, "column:<key>",
 # "column:*" for any column, "star" for a star trader's move, or "*". With every style on, each reporter's default
@@ -227,16 +303,17 @@ FITS = {
     "crowd": ["column:*", "whale_open"],
     "outcome": ["whale_close", "liquidation", "column:recap", "column:dossier"],
     "one_liner": ["*"],
+    "clean_alert": ["whale_open", "whale_add", "flip", "near_liquidation", "underwater_add"],
     "square_story": ["*"],
     "square_board": ["column:okx_multipliers", "column:okx_dark_horses", "column:star_daily"],
     "square_fall": ["column:okx_fallen", "column:story_turn"],
     "square_star": ["star", "column:prediction_followup"],
 }
-X_STYLES = ["whale_alert", "degen", "dossier", "portfolio", "crowd", "outcome", "one_liner"]
+X_STYLES = ["whale_alert", "degen", "dossier", "portfolio", "crowd", "outcome", "one_liner", "clean_alert"]
 SQUARE_STYLES = ["square_story", "square_board", "square_fall", "square_star"]
 # which languages each house style exists in (the squares are Chinese only)
-HOUSE_LANGUAGES = {st["key"][3:]: set() for st in HOUSE + HOUSE_V2 + SQUARE}
-for _st in HOUSE + HOUSE_V2 + SQUARE:
+HOUSE_LANGUAGES = {st["key"][3:]: set() for st in HOUSE + HOUSE_V2 + SQUARE + CLEAN}
+for _st in HOUSE + HOUSE_V2 + SQUARE + CLEAN:
     HOUSE_LANGUAGES[_st["key"][3:]].add(_st["language"])
 
 

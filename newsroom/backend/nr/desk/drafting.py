@@ -32,6 +32,7 @@ from nr.desk import squares
 from nr.desk.eic import packet_for_model
 from nr.desk.hooks import hooks
 from nr.facts.builder import T, recency
+from nr.guard.phrases import fix_short_refs
 from nr.guard.xlength import weighted_length
 from nr.jobs.queue import enqueue
 from nr.publish.expiry import expires_at
@@ -52,14 +53,15 @@ def char_budget(rule: dict | None, language: str, long_ok: bool) -> int:
     return int(rule["limit"] * 0.86) // 2 if language == "zh" else rule["limit"] - 30
 
 
-def least_used(s, account_id: int, language: str, bases: list[str]) -> str | None:
-    """Of these styles, the one this account has posted in least over the past week (the first on a tie)."""
+def least_used(s, account_id: int, language: str, bases: list[str], prefer: str | None = None) -> str | None:
+    """Of these styles, the one this account has posted in least over the past week; on a tie `prefer` (the
+    reporter's house style), then the first."""
     if not bases:
         return None
     used = dict(s.execute(text("""
         SELECT v.style_key, count(*) FROM article a JOIN article_version v ON v.id = a.current_version_id
         WHERE a.account_id = :a AND a.created_at > now() - interval '7 days' GROUP BY 1"""), {"a": account_id}).all())
-    return min((f"{language}_{b}" for b in bases), key=lambda k: used.get(k, 0))
+    return min((f"{language}_{b}" for b in bases), key=lambda k: (used.get(k, 0), k != prefer))
 
 
 def fresh_recency(packet: dict, now) -> dict:
@@ -150,13 +152,16 @@ def generate_draft(sf: sessionmaker, assignment_id: int, now: datetime, job_id: 
         house = (settings_store.get(s, "styles")["by_reporter"].get(reporter)
                  or settings_store.DEFAULTS["styles"]["by_reporter"].get(reporter, "")).replace("{language}", a["language"]) \
             if v3 else None
-        # only the account's enabled styles write for it: the assignment's and the reporter's are used when enabled,
-        # otherwise the least-used enabled style that fits the event (a style picked for this run still wins)
-        preferred = [k for k in (a["asg_style"], house) if base_key(k) in a["enabled_styles"]]
+        # only the account's enabled styles write for it: the assignment's when enabled, otherwise they take turns -
+        # the enabled style that fits the event and was used least this week, the reporter's own on a tie (a style
+        # picked for this run still wins)
+        preferred = [k for k in (a["asg_style"],) if base_key(k) in a["enabled_styles"]]
         if not preferred and a["enabled_styles"]:
             preferred = [least_used(s, a["account_id"], a["language"], fitting(
                 a["enabled_styles"], a["language"], a["event_class"], a["column_key"],
-                bool((packet.get("subject") or {}).get("star"))))]
+                bool((packet.get("subject") or {}).get("star"))), prefer=house)]
+            if house and base_key(house) in a["enabled_styles"]:
+                preferred.append(house)  # nothing fits the event: the reporter's own
         style = None
         for key in (style_key, *preferred, *(() if a["enabled_styles"] else (a["asg_style"], house, a["acc_style"]))):
             if key and (style := s.execute(text("""SELECT key, name, guide, structure, forbidden, examples
@@ -240,7 +245,8 @@ def generate_draft(sf: sessionmaker, assignment_id: int, now: datetime, job_id: 
         o.lede_fact_ids = [f for f in o.lede_fact_ids if f in fact_ids]
     card = square_card(packet) if a["platform"] in SQUARES else \
         pick_card(packet, [h["key"] for h in data["hooks"]]) if data.get("hooks") is not None else None
-    thread, body = list(o.thread or []), o.body
+    thread, body = [fix_short_refs(t, packet) for t in o.thread or []], fix_short_refs(o.body, packet)
+    o.headline_candidates = [fix_short_refs(h, packet) for h in o.headline_candidates]
     # a model sometimes repeats the body (or a post) in the thread: the same text twice reads as a glitch
     flat = lambda t: " ".join(t.split())  # noqa: E731
     seen = {flat(body)}
@@ -265,10 +271,10 @@ def generate_draft(sf: sessionmaker, assignment_id: int, now: datetime, job_id: 
                   {"i": assignment_id})
         if review and v["made_current"] and v["guard_status"] != "fail":  # the desk reviewer reads it next
             enqueue(s, "draft_review", {"version_id": v["id"]}, dedupe_key=f"review:{v['id']}", priority=50, now=now)
-        elif review and v["made_current"] and mode != "fix" and not s.execute(text(
-                "SELECT 1 FROM article_version WHERE article_id = :a AND agent_key = 'fact_checker' LIMIT 1"),
-                {"a": a["article_id"]}).scalar():
-            # the fact check stopped it: the fact checker gets one go at the findings before a person is needed
+        elif review and v["made_current"] and s.execute(text(
+                "SELECT count(*) FROM article_version WHERE article_id = :a AND agent_key = 'fact_checker'"),
+                {"a": a["article_id"]}).scalar() < int(settings_store.get(s, "review").get("fix_attempts", 2)):
+            # the fact check stopped it: the fact checker gets a few goes at the findings before a person is needed
             enqueue(s, "draft_generate", {"assignment_id": assignment_id, "mode": "fix"},
                     dedupe_key=f"fix:{v['id']}", priority=45, now=now)
         s.commit()

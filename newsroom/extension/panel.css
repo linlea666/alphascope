@@ -16,6 +16,7 @@ section:empty { display: none; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .muted { color: var(--muted); font-size: 12px; }
+#facts { white-space: pre-line; }
 .chip { margin-left: auto; font-size: 12px; border: 1px solid var(--line); border-radius: 99px; padding: 1px 10px; }
 .chip.auto { border-color: var(--good); color: var(--good); }
 #dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }

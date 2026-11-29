@@ -219,7 +219,10 @@ Authorization: Bearer nrt_xxxxxxxx
 
 - `state`：`idle`、`waiting`、`cooldown`、`posting`、`dry_run`、`paused`、`error`。
 - 「发布中心」和「接口令牌」页据此显示插件是否在线（2 分钟内有心跳）、登录的 X 账号和状态。
-- 返回 `{"ok": true, "token": "令牌名", "accounts": [{"id", "handle", "post_handles", "platform", "language", "status"}]}`：这个令牌能发的账号。
+- 返回 `{"ok": true, "token": "令牌名", "accounts": [{"id", "handle", "post_handles", "platform", "language", "status"}], "others_ready": [{"handle": "alphascope_cn", "n": 2}]}`：
+  - `accounts`：这个令牌能发的账号；
+  - `others_ready`：这个令牌**不能发**的账号各有几篇可发（由另一个插件发）。插件据此显示「另外 @alphascope_cn 有 2 篇可发，由另一个浏览器发」，不会显得卡住。令牌不限账号时是空列表。
+- 「发布中心」的机器人一行也会给每个令牌算出它的账号有几篇可发；插件不在线又有稿件在等时，标红「有 N 篇等它发，插件不在线」。
 
 ## 4. 错误和处理
 

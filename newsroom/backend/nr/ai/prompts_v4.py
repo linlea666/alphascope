@@ -205,3 +205,43 @@ def _v5(text: str) -> str:
 
 
 SEEDS_V5 = [(k, v + 1, lang, _v5(system), user) for k, v, lang, system, user in SEEDS_V4 if _v5(system) != system]
+
+# v6 (2026-11-29): the user found "我们追踪的约1.4万个活跃钱包里" / "这批样本能说他稀有……" stiff, and a hard-coded
+# "~14,000" stops a draft the day the count moves. A ranking keeps a short scope, worded fresh each time; no wallet
+# count, no "not the whole market" disclaimer (the guard still stops "全网 / the market"). The trader's short address
+# is copied as given (a model's "0x7c...8e00b" read as the number 8 and sent a draft to a person).
+V6_FIXES = [
+    ("   - 和其他人比较时，范围是「我们追踪的约 1.4 万个地址里」，不能说全网、全市场、所有人；",
+     "   - 排名或和其他人比较时，带一个简短的范围，顺着句子自然地写，比如「监测范围内第 9 大」「追踪到的第 9 大」"
+     "「在我们追踪的巨鲸仓位里排第 9」，每篇换个说法，不要套固定句式；\n"
+     "     不写我们追踪了多少个地址，不写「样本不代表全市场」这类声明；不能说全网、全市场、所有人。不做比较就不提范围；"),
+    ("只能用 change.recency\n   给出的说法；没有这条事实就不提时间。",
+     "只能用 change.recency\n   给出的说法；没有这条事实就不提时间。事实里「北京时间…至…之间」这类观测时间窗只给你参考，不要写进帖子；"
+     "币数也要取整，不写到小数点后几位。"),
+    ("称呼交易员用 subject.trader_ref（短地址）或「这头巨鲸」。",
+     "称呼交易员用 subject.trader_ref（短地址，一个字符都不要改，中间的省略号就是「…」）或「这头巨鲸」。"),
+    (BEATS_ZH["data"], "你跑数据：稀有程度、排名、反差。用数字说话，不讲方法论，不写样本说明。"),
+    ('   - comparisons with other traders are "among the ~14,000 wallets we track", never "the market" or "everyone";',
+     "   - when you rank him or compare him with other traders, give a short scope and let the sentence shape it: \"the\n"
+     "     9th-largest BTC long we're tracking\", \"#9 among the whale longs we monitor\", \"ranks 9th among the whales we\n"
+     "     watch\" - a different wording each time, never a set phrase; never say how many wallets we track and never add\n"
+     "     a \"not the whole market\" disclaimer; never \"the market\" or \"everyone\". No comparison, no scope;"),
+    ('when the packet has it; otherwise leave time out.',
+     "when the packet has it; otherwise leave time out. Observation windows in the packet (\"between\n"
+     "   10:03 and 22:48\") are for you, not the post. Round coin sizes too - no four-decimal figures."),
+    ('Call the trader by subject.trader_ref (the short address) or "this\n   whale".',
+     'Call the trader by subject.trader_ref (the short address, copied\n   character for character, "…" included) or '
+     '"this whale".'),
+    (BEATS_EN["data"], "Your beat is data: how rare it is, rankings, the contrast. Let the numbers talk - no methodology "
+                       "and no sample notes."),
+]
+
+
+def _v6(text: str) -> str:
+    for old, new in V6_FIXES:
+        text = text.replace(old, new)
+    return text
+
+
+# appended prompts carry no version: seed gives each key the next free one (the prompt coach numbers versions too)
+APPENDED = [(k, lang, _v6(_v5(system)), user) for k, _v, lang, system, user in SEEDS_V4 if _v6(_v5(system)) != _v5(system)]

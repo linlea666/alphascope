@@ -10,10 +10,10 @@ from sqlalchemy.orm import Session
 
 from nr.ai.prompts import SEEDS, SEEDS_V2, SEEDS_V3
 from nr.ai.prompts_coach import SEEDS_COACH
-from nr.ai.prompts_review import SEEDS_REVIEW
+from nr.ai.prompts_review import APPENDED_REVIEW, SEEDS_REVIEW
 from nr.ai.prompts_square import SEEDS_SQUARE
-from nr.ai.prompts_v4 import SEEDS_V4, SEEDS_V5
-from nr.styles import HOUSE, HOUSE_EN_V2, HOUSE_V2, LIBRARY, SQUARE
+from nr.ai.prompts_v4 import APPENDED, SEEDS_V4, SEEDS_V5
+from nr.styles import CLEAN, HOUSE, HOUSE_EN_V2, HOUSE_V2, HOUSE_V3, LIBRARY, SQUARE
 
 STYLES = [
     {"key": "zh_data_explainer", "language": "zh", "name": "中文数据解读",
@@ -107,6 +107,8 @@ def seed(s: Session) -> dict:
             SELECT key, 2, language, name, guide, structure, forbidden, CAST(:e AS jsonb) FROM editorial_style
             WHERE key = :k AND version = 1 ON CONFLICT DO NOTHING"""),
             {"k": key, "e": json.dumps(examples, ensure_ascii=False)}).rowcount
+    for st in HOUSE_V3 + CLEAN:
+        out["styles"] += append_style(s, st)
     for a in ACCOUNTS:
         out["accounts"] += s.execute(text("""
             INSERT INTO editorial_account (handle, display_name, language, timezone, style_key, positioning,
@@ -124,6 +126,11 @@ def seed(s: Session) -> dict:
             VALUES (:k, :v, :l, :s, :u, :h, 'seed') ON CONFLICT DO NOTHING"""),
             {"k": key, "v": version, "l": language, "s": system, "u": user,
              "h": hashlib.sha256((system + user).encode()).hexdigest()}).rowcount
+    by_key: dict[str, list] = {}
+    for key, language, system, user in APPENDED + APPENDED_REVIEW:
+        by_key.setdefault(key, []).append((language, system, user))
+    for key, texts in by_key.items():
+        out["prompts"] += append_prompt(s, key, texts)
     for ag in AGENTS:
         exists = s.execute(text("SELECT 1 FROM ai_agent_profile WHERE agent_key = :k"), {"k": ag["agent_key"]}).scalar()
         if not exists:
@@ -135,3 +142,38 @@ def seed(s: Session) -> dict:
                  "m": ag.get("max_output_tokens", 2500), "b": ag.get("budget", "0.30")})
             out["agents"] += 1
     return out
+
+
+def append_style(s: Session, st: dict) -> int:
+    """A style's new text as the key's next version, unless some version already has exactly this text (so a
+    person's later edit in the studio is never overwritten by a deploy)."""
+    want = (st["name"], st["guide"], st["structure"], st["forbidden"], st.get("examples", []))
+    for r in s.execute(text("SELECT name, guide, structure, forbidden, examples FROM editorial_style WHERE key = :k"),
+                       {"k": st["key"]}).mappings():
+        if (r["name"], r["guide"], r["structure"], r["forbidden"], r["examples"] or []) == want:
+            return 0
+    version = s.execute(text("SELECT coalesce(max(version), 0) + 1 FROM editorial_style WHERE key = :k"),
+                        {"k": st["key"]}).scalar()
+    return s.execute(text("""
+        INSERT INTO editorial_style (key, version, language, name, guide, structure, forbidden, examples)
+        VALUES (:k, :v, :l, :n, :g, CAST(:s AS jsonb), CAST(:f AS jsonb), CAST(:e AS jsonb))"""),
+        {"k": st["key"], "v": version, "l": st["language"], "n": st["name"], "g": st["guide"],
+         "s": json.dumps(st["structure"], ensure_ascii=False), "f": json.dumps(st["forbidden"], ensure_ascii=False),
+         "e": json.dumps(st.get("examples", []), ensure_ascii=False)}).rowcount
+
+
+def append_prompt(s: Session, key: str, texts: list[tuple[str, str, str]]) -> int:
+    """A prompt's new texts (one per language) as the key's next version, unless every one of them is already stored
+    under some version. Versions are numbered after whatever exists, the prompt coach's drafts included."""
+    hashes = {lang: hashlib.sha256((system + user).encode()).hexdigest() for lang, system, user in texts}
+    have = {(r[0], r[1]) for r in s.execute(text("SELECT language, sha256 FROM prompt_template WHERE key = :k"),
+                                            {"k": key})}
+    if all((lang, h) in have for lang, h in hashes.items()):
+        return 0
+    version = s.execute(text("SELECT coalesce(max(version), 0) + 1 FROM prompt_template WHERE key = :k"),
+                        {"k": key}).scalar()
+    for lang, system, user in texts:
+        s.execute(text("""INSERT INTO prompt_template (key, version, language, system_text, user_template, sha256, notes)
+                          VALUES (:k, :v, :l, :s, :u, :h, 'seed')"""),
+                  {"k": key, "v": version, "l": lang, "s": system, "u": user, "h": hashes[lang]})
+    return len(texts)

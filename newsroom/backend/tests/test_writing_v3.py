@@ -67,7 +67,8 @@ def test_hooks_rank_the_story_and_a_style_can_prefer_its_kind():
     ranked = [h["key"] for h in hooks(packet, "zh")]
     assert ranked[:3] == ["near_liquidation", "top_of_sample", "adding_underwater"]
     assert hooks(packet, "zh", prefer=["adding_underwater"])[0]["key"] == "adding_underwater"
-    assert "约1.4万" in hooks(packet, "zh")[1]["angle"]
+    angle = hooks(packet, "zh")[1]["angle"]
+    assert "第 1 大" in angle and "1.4万" not in angle  # a short scope, never the wallet count
 
 
 class Writer:

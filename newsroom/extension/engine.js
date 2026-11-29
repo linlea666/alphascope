@@ -420,7 +420,7 @@ export async function heartbeat() {
     client: s.client || browserName(), version: VERSION, x_handle: me, state: st, detail: (paused?.reason || state.detail || '').slice(0, 300),
     posted_today: history.filter((h) => h.kind === 'published' && h.at >= midnight).length,
     pending_results: outbox.filter((o) => o.result.ok).length } });
-  if (r.ok) await store.set({ accounts: r.body.accounts, tokenName: r.body.token });
+  if (r.ok) await store.set({ accounts: r.body.accounts, tokenName: r.body.token, othersReady: r.body.others_ready || [] });
 }
 
 export function browserName() {

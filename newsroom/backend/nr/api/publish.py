@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from nr import audit
 from nr.api.common import now, one, rows
+from nr.api.outbound import READY
 from nr.articles import versions
 from nr.auth.deps import active_user, check_account, visible_accounts
 from nr.auth.sessions import CurrentUser
@@ -136,8 +137,12 @@ def publish_center(tab: Tab = "ready", language: Literal["zh", "en"] | None = No
         if pair and cards else []
     return {"tab": tab, "cards": cards, "siblings": siblings, "counts": counts, "now": p["now"], "today": today,
             "styles": styles, "agents": [r["agent_key"] for r in agents],
-            "robots": rows(s, """SELECT name, channel, last_used_at, client_state, heartbeat_at FROM api_token
-                                    WHERE active ORDER BY last_used_at DESC NULLS LAST""")}
+            # waiting: ready posts this token's accounts have, so an offline extension with work stands out
+            "robots": rows(s, f"""SELECT t.name, t.channel, t.last_used_at, t.client_state, t.heartbeat_at,
+                                         (SELECT count(*) FROM ({READY}) r WHERE cardinality(t.account_ids) = 0
+                                            OR r.account_id = ANY(t.account_ids)) AS waiting
+                                  FROM api_token t WHERE t.active ORDER BY t.last_used_at DESC NULLS LAST""",
+                           {"now": p["now"]})}
 
 
 @router.post("/articles/{article_id}/revise")

@@ -135,3 +135,32 @@ SEEDS_REVIEW = [
     ("reviewer", 4, "en", REVIEWER_EN.replace("\n\nReply with one JSON object",
                                               V2_EN + V3_EN + V4_EN + "\n\nReply with one JSON object"), REVIEWER_EN_USER),
 ]
+
+# v5 (2026-11-29): the user doesn't want sample notes at all ("我们追踪的约1.4万个地址里", "不能代表整个市场" read
+# stiff and mechanical). The reviewer stops asking for them and asks to cut them; a ranking may keep a short scope.
+# Clock-time windows and four-decimal figures read like a machine, and the same scope phrase post after post is a template.
+V5_ZH = """
+
+样本说明不是必写项：稿件里报出「我们追踪的约 X 个地址」这种地址数，或者写了「样本不代表全市场」「这批样本能说明…不能说明…」
+这类免责句和方法论，都算生硬，在 issues 里建议删掉（排名时留一个短范围，比如「监测范围内第 9 大」，是可以的）。
+「北京时间…至…之间」这种时间窗、写到小数点后几位的币数、像系统播报一样的句子，都算 AI 味，按 revise 处理。"""
+
+V5_EN = """
+
+Sample notes are not required: a wallet count ("among the ~14,000 wallets we track") or a disclaimer or methodology line
+("not the whole market", "the sample can show... but can't...") reads stiff - suggest cutting it in issues (a short
+scope on a ranking, like "the 9th-largest BTC long we're tracking", is fine). Clock-time windows, four-decimal coin sizes
+and lines that read like a system log are AI smell: say revise."""
+
+# the v2 rule that kept the sample note, without it
+V2_ZH_V5 = V2_ZH.replace("- 样本说明：这是我们追踪的地址 / 样本，不是全市场；\n", "")
+V2_EN_V5 = V2_EN.replace("- the sample note: our tracked wallets / sample, not the whole market;\n", "")
+assert V2_ZH_V5 != V2_ZH and V2_EN_V5 != V2_EN
+
+# appended prompts carry no version: seed gives the key the next free one
+APPENDED_REVIEW = [
+    ("reviewer", "zh", REVIEWER_ZH.replace("\n\n只回复一个符合要求格式的 JSON 对象。",
+                                           V2_ZH_V5 + V3_ZH + V4_ZH + V5_ZH + "\n\n只回复一个符合要求格式的 JSON 对象。"), REVIEWER_ZH_USER),
+    ("reviewer", "en", REVIEWER_EN.replace("\n\nReply with one JSON object",
+                                           V2_EN_V5 + V3_EN + V4_EN + V5_EN + "\n\nReply with one JSON object"), REVIEWER_EN_USER),
+]

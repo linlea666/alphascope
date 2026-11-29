@@ -36,7 +36,8 @@ function act(btn, fn) {
 }
 
 async function render() {
-  const d = await store.get('state', 'paused', 'job', 'outbox', 'alerts', 'history', 'me', 'readyCount', 'accounts', 'tokenName');
+  const d = await store.get('state', 'paused', 'job', 'outbox', 'alerts', 'history', 'me', 'readyCount', 'accounts', 'tokenName',
+    'othersReady');
   const s = await store.settings();
   const st = d.paused ? 'paused' : d.state.state;
   $('state').textContent = STATES[st] || st;
@@ -47,7 +48,9 @@ async function render() {
   const midnight = new Date().setHours(0, 0, 0, 0);
   $('facts').textContent = [d.me ? `X 登录：@${d.me}` : 'X 登录：还没读到', `可发 ${d.readyCount ?? '—'} 篇`,
     `今天已发 ${d.history.filter((h) => h.kind === 'published' && h.at >= midnight).length} 篇`,
-    d.tokenName ? `令牌：${d.tokenName}` : null].filter(Boolean).join(' · ');
+    d.tokenName ? `令牌：${d.tokenName}` : null].filter(Boolean).join(' · ')
+    // ready posts of accounts this token can't post for: the other browser's, so "0" here isn't a stall
+    + (d.othersReady?.length ? `\n另外 ${d.othersReady.map((o) => `@${o.handle} 有 ${o.n} 篇`).join('、')}可发，由另一个浏览器（另一个令牌）发` : '');
   $('toggle').textContent = d.paused ? '继续发布' : '暂停';
   $('toggle').className = d.paused ? '' : 'danger';
   document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === s.mode; });

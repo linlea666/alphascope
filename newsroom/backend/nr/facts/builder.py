@@ -647,7 +647,7 @@ def contrast_crowd(f: Facts, event: dict, position: dict | None, crowd: dict) ->
     f.constraints.add("CROWD_SAMPLE")
     if fresh := crowd["coverage"].get("fresh"):
         f.add("crowd.sample_traders", "count", int(fresh), fmt.headcount(int(fresh)), "coin_positions.coverage.fresh",
-              coverage=cc, label=f"wallets we track on {crowd['venue']} right now: say 'among the ~N wallets we track'")
+              coverage=cc, label=f"wallets we track on {crowd['venue']} right now: background for you, never write this count in a post")
     f.add("crowd.as_of", "time", T(crowd["as_of"]), fmt.when(T(crowd["as_of"])), "coin_positions.as_of", coverage=cc)
     for fid, row in (("crowd.same_side", same), ("crowd.opposite_side", opp)):
         if row:

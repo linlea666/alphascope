@@ -21,7 +21,7 @@ L = {
            "mark": "Mark", "liq": "Liq. price", "curve": "All-time P&L (leaderboard, incl. unrealized)",
            "path": "Position size (polled)", "record": "Trader record", "alltime": "All-time P&L",
            "month": "30-day P&L", "cycles": "Complete cycles", "wins": "Winning", "last": "Last trade this way",
-           "now": "Current position", "crowd": "Longs vs shorts", "tracked": "wallets we track", "longs": "Longs",
+           "now": "Current position", "crowd": "Longs vs shorts", "tracked": "Wallets we track", "longs": "Longs",
            "shorts": "Shorts", "traders": "wallets", "timers": "Proven timers", "rank": "This one ranks #",
            "source": "Data: Hyperliquid on-chain · tracked by AlphaScope", "book": "Open positions",
            "total": "Total unrealized P&L", "value": "Value", "token": "Token"},
@@ -167,7 +167,7 @@ def crowd_inputs(packet: dict, lang: str, brand: str, font: str) -> dict:
                  f"{t['rank']}{int(rank)}" if rank else None)
     sample = _d(f, "crowd.sample_traders", lang)
     return {**_base(packet, lang, brand, f"{ev['coin']} {t['crowd']}"), "file": "crowd", "font": font,
-            "subtitle": "" if not sample else f"{sample} {t['tracked']}" if lang == "en" else f"{t['tracked']}（{sample}个）",
+            "subtitle": t["tracked"] if sample else "",  # the scope without the wallet count, like the post's text
             "bars": bars, "timers": timers, "timers_label": t["timers"], "traders": t["traders"],
             "highlight": highlight}
 

@@ -29,10 +29,9 @@ def hooks(packet: dict, language: str, memory: dict | None = None, prefer: list[
         add("record", 90 if pnl >= 100_000_000 else 76, f"这是一位累计盈利 {p} 的交易员（排行榜口径，含浮盈）",
             f"a trader up {p} all-time (leaderboard, incl. unrealized)", ["trader.alltime_pnl_usd"])
     if (rank := _v(f, "crowd.same_side_rank")) is not None and rank <= 3:
-        n = _d(f, "crowd.sample_traders", language) if "crowd.sample_traders" in f else ""
-        add("top_of_sample", 86 - 4 * (int(rank) - 1), f"在我们追踪的{n}个地址里，这是同方向第 {int(rank)} 大的仓位",
-            f"the #{int(rank)} position on this side among the {n} wallets we track", ["crowd.same_side_rank"]
-            + (["crowd.sample_traders"] if n else []))
+        # the angle, not a line to copy: the prompt asks for a short scope worded fresh, never the wallet count
+        add("top_of_sample", 86 - 4 * (int(rank) - 1), f"追踪到的同方向第 {int(rank)} 大仓位",
+            f"the #{int(rank)} position on this side that we're tracking", ["crowd.same_side_rank"])
     for fid in ("contrast.vs_largest_prior_cycle", "radar.vs_largest_prior_peak"):
         if (vs := _v(f, fid)) is not None and vs >= Decimal("1.5"):
             add("personal_record", 70 + min(18, float(vs - Decimal("1.5")) * 8),

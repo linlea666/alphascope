@@ -15,7 +15,8 @@ const TABS = ["ready", "review", "attention", "writing", "published", "trash", "
 const VENUES = ["hyperliquid", "okx", "binance"] as const;
 type D = { tab: string; cards: Card[]; siblings: Card[]; counts: Record<string, number>; now: string;
   today: { published_today: number }; styles: { key: string; name: string; language: string }[]; agents: string[];
-  robots: { name: string; channel: string; last_used_at: string | null; client_state: ClientState | null; heartbeat_at: string | null }[] };
+  robots: { name: string; channel: string; last_used_at: string | null; client_state: ClientState | null; heartbeat_at: string | null;
+    waiting: number }[] };
 
 /** Posts: every post once, in its final version, in one of a few plain states. "Ready" is the list the RPA and the
  * browser extension take. */
@@ -24,8 +25,9 @@ export default async function PublishPage({ searchParams }: { searchParams: Prom
   const tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? sp.tab! : "ready";
   const preview = sp.view === "preview";
   const pair = preview && sp.pair === "1";
-  const [t, tr, tc, ts, tf, tcol, locale, d, accounts] = await Promise.all([getTranslations("publish"), getTranslations("roles"),
-    getTranslations("classes"), getTranslations("states"), getTranslations("factNames"), getTranslations("columnNames"), getLocale(),
+  const [t, tr, tc, ts, tf, tcol, tcl, locale, d, accounts] = await Promise.all([getTranslations("publish"), getTranslations("roles"),
+    getTranslations("classes"), getTranslations("states"), getTranslations("factNames"), getTranslations("columnNames"),
+    getTranslations("client"), getLocale(),
     nrGet<D>("publish", { tab, language: sp.language, account_id: sp.account_id, style: sp.style, event_class: sp.event_class,
       within: sp.within, venue: sp.venue, agent: sp.agent, pair: pair ? "true" : undefined }),
     nrGet<Account[]>("accounts")]);
@@ -78,8 +80,9 @@ export default async function PublishPage({ searchParams }: { searchParams: Prom
           {d.robots.length ? <>
             <b className="text-text">{t("robots", { n: d.counts.ready ?? 0 })}</b>
             {d.robots.map((r) => r.heartbeat_at
-              ? <span key={r.name} className="ml-3">{r.name} <ClientStatus state={r.client_state} at={r.heartbeat_at} now={now} locale={locale} /></span>
-              : <span key={r.name} className="ml-3 text-muted">{t("robotSeen", { name: r.name, at: fmtTime(r.last_used_at, locale) })}</span>)}
+              ? <span key={r.name} className="ml-3">{r.name} <ClientStatus state={r.client_state} at={r.heartbeat_at} now={now} locale={locale} waiting={r.waiting} /></span>
+              : <span key={r.name} className="ml-3 text-muted">{t("robotSeen", { name: r.name, at: fmtTime(r.last_used_at, locale) })}
+                  {r.waiting > 0 && <span className="ml-1 text-down">{tcl("stranded", { n: r.waiting })}</span>}</span>)}
           </> : <span className="text-muted">{t("noRobots")}</span>}
         </div>
       )}

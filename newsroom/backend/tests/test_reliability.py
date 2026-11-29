@@ -116,18 +116,22 @@ def test_a_thread_that_repeats_the_body_is_dropped(sf):
     assert thread == ["第二条：他的开仓均价约98000美元。"]
 
 
-def test_a_draft_the_fact_check_stops_gets_one_fix_then_waits_for_a_person(sf):
+def test_a_draft_the_fact_check_stops_gets_two_fixes_then_waits_for_a_person(sf):
     nr = newsroom(sf)
     aid = article(sf, nr)
     wrong = draft_output("zh", "一个已验证趋势风格的地址开出约9000万美元 BTC 多单，杠杆20倍。",
                          ["position.notional_usd", "position.leverage"])
     generate_draft(sf, aid, NOW, transport=FakeProvider(wrong))
+    count = "SELECT count(*) FROM job WHERE kind = 'draft_generate' AND payload->>'mode' = 'fix'"
     with sf() as s:
         jobs = s.execute(text("SELECT payload->>'mode' FROM job WHERE kind = 'draft_generate'")).scalars().all()
-    assert jobs == ["fix"]  # one go for the fact checker
+    assert jobs == ["fix"]  # a go for the fact checker
     generate_draft(sf, aid, NOW, mode="fix", transport=FakeProvider(wrong))
     with sf() as s:
-        assert s.execute(text("SELECT count(*) FROM job WHERE kind = 'draft_generate'")).scalar() == 1  # no second fix
+        assert s.execute(text(count)).scalar() == 2  # still wrong: a second go (review.fix_attempts = 2)
+    generate_draft(sf, aid, NOW, mode="fix", transport=FakeProvider(wrong))
+    with sf() as s:
+        assert s.execute(text(count)).scalar() == 2  # no third
         assert s.execute(text("SELECT count(*) FROM job WHERE kind = 'draft_review'")).scalar() == 0
 
 

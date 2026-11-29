@@ -12,7 +12,8 @@
 | Chrome | 只勾英文账号 alphascope_global | @PerpSleuth |
 | Edge | 只勾中文账号 alphascope_cn | @ShuJingHQ |
 
-令牌限定了账号，所以 Chrome 永远拿不到中文稿，Edge 也拿不到英文稿。插件还会读 X 页面上当前登录的账号，
+令牌限定了账号，所以 Chrome 永远拿不到中文稿，Edge 也拿不到英文稿。Chrome 的面板显示「可发 0 篇 · 另外 @alphascope_cn 有 2 篇可发，由另一个浏览器发」
+是正常的：那是 Edge 的活；Edge 没开时，发布中心会在它那一行标红「有 N 篇等它发，插件不在线」。插件还会读 X 页面上当前登录的账号，
 不是这篇稿件允许的账号（`handle` 或「也从这些 X 账号发帖」）就不发。
 
 ## 安装

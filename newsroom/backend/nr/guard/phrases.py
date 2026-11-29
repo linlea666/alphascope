@@ -1,6 +1,7 @@
 """Wording rules tied to the packet's constraints (docs/06-facts-and-guard.md). Each rule looks at one sentence at a
 time, so a qualifier ("疑似", "unrealized") only counts when it sits next to the claim it qualifies."""
 
+import json
 import re
 from decimal import Decimal
 
@@ -42,6 +43,35 @@ IDENTITY = re.compile(r"(疑似|可能|或为|据传|应该是|大概率是|就�
 RATIO_AS_INCREASE = re.compile(r"(?:高出|多出|大出|增加|增长|上涨|翻|高|多|大)了?\s*\d+(?:\.\d+)?\s*倍")
 ADVICE = re.compile(r"稳赚|必涨|必跌|包赚|建议(?:买入|卖出|做多|做空|跟单|抄底)|赶紧(?:买|跟)|无脑|\bguaranteed\b|\bcan'?t lose\b|"
                     r"\bshould (?:buy|sell|long|short)\b|(?<!not )\bfinancial advice\b", re.I)
+# a shortened wallet address as written in a post: 0x9ee…be185 (the house form), or a model's 0x9e...be185
+SHORT_ADDRESS = re.compile(r"(?<![0-9A-Za-z])0x([0-9a-fA-F]{2,})(?:…|\.{2,3})([0-9a-fA-F]{3,})(?![0-9A-Za-z])")
+FULL_ADDRESS = re.compile(r"(?<![0-9A-Za-z])0x[0-9a-fA-F]{40}(?![0-9A-Za-z])")
+
+
+def known_addresses(packet: dict) -> list[tuple[str, str, str]]:
+    """The wallets the packet names, as (head, tail, how a post writes it): full addresses (the subject, anyone its
+    facts mention) and short ones a column's facts already carry."""
+    raw = json.dumps(packet, default=str, ensure_ascii=False)
+    out = {(a[2:].lower(), a.lower(), f"{a[:5]}…{a[-5:]}") for a in FULL_ADDRESS.findall(raw)}  # as builder.short_ref
+    out |= {(m.group(1).lower(), m.group(2).lower(), m.group(0)) for m in SHORT_ADDRESS.finditer(raw)}
+    return sorted(out)
+
+
+def _fits(m: re.Match, known: list[tuple[str, str, str]]) -> set[str]:
+    h, t = m.group(1).lower(), m.group(2).lower()
+    return {form for head, tail, form in known
+            if (head.startswith(h) or h.startswith(head)) and (tail.endswith(t) or t.endswith(tail))}
+
+
+def fix_short_refs(text: str, packet: dict) -> str:
+    """A shortened address that is plainly one of the packet's (its head and tail fit) in the house form, so a model
+    dropping a character or typing "..." never sends a draft to the fact checker."""
+    known = known_addresses(packet)
+
+    def fix(m):
+        fits = _fits(m, known)
+        return fits.pop() if len(fits) == 1 else m.group(0)
+    return SHORT_ADDRESS.sub(fix, text) if known else text
 
 
 def sentences(text: str):
@@ -83,6 +113,12 @@ def check(text: str, packet: dict, forbidden: list[str]) -> list[Finding]:
 
     def flag(code, start, m, detail):
         out.append(Finding(code, (start + m.start(), start + m.end()), m.group(0), detail))
+
+    known = known_addresses(packet)
+    for m in SHORT_ADDRESS.finditer(text):
+        if not _fits(m, known):
+            flag("ADDRESS_MISMATCH", 0, m, "no wallet in the facts has this address: copy subject.trader_ref"
+                 + (f" ({packet['subject']['trader_ref']})" if (packet.get("subject") or {}).get("trader_ref") else ""))
 
     for start, sent in sentences(text):
         for m in LIQ_EVENT.finditer(sent):

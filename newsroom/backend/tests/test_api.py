@@ -197,9 +197,9 @@ def test_prompt_versions_switch_in_bulk_and_only_unused_ones_can_be_deleted(clie
         s.commit()
     h = login(client, "chief")
     r = client.post("/api/ai/agents/prompt-version", json={"prompt_version": 4,
-                                                           "agent_keys": ["reporter", "reporter_breaking", "editor_zh"]}, headers=h)
+                                                           "agent_keys": ["reporter", "reporter_breaking", "eic"]}, headers=h)
     assert r.json()["changed"] == ["reporter", "reporter_breaking"]
-    assert r.json()["skipped"] == [{"agent": "editor_zh", "reason": "no v4; available: v1, v2, v3"}]
+    assert r.json()["skipped"] == [{"agent": "eic", "reason": "no v4; available: v1, v2, v3"}]
     newest = client.post("/api/ai/agents/prompt-version", json={"agent_keys": ["eic", "editor_en"]}, headers=h).json()
     assert newest["changed"] == ["eic", "editor_en"]  # no version given: each role's newest
     with sf() as s:

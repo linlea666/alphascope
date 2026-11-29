@@ -36,7 +36,8 @@ DEFAULTS: dict[str, dict] = {
     # ai_ready: a draft the AI desk reviewer approves goes straight to ready-to-post (a person can still pull it)
     # auto_pass_score: a draft whose review totals this much (0-100, the mean of the seven scores x 20) is ready too,
     # even if the reviewer wanted a polish; not a reject, not with risk under 3; 0 turns it off
-    "review": {"four_eyes": False, "ai_ready": True, "auto_pass_score": 75},
+    # fix_attempts: how many times the AI fact checker may rewrite a draft the guard stopped before a person is needed
+    "review": {"four_eyes": False, "ai_ready": True, "auto_pass_score": 75, "fix_attempts": 2},
     "columns": {"disabled": []},
     # how long a draft stays worth posting after the move was seen, per event class (hours)
     "expiry": {"hours": {"near_liquidation": 1, "liquidation": 1, "whale_open": 3, "whale_add": 3, "flip": 3,

@@ -433,6 +433,7 @@ async function Rules() {
               { name: "ai_ready", ...field("review", "ai_ready"), type: "checkbox", value: s.review.ai_ready },
               { name: "four_eyes", ...field("review", "four_eyes"), type: "checkbox", value: s.review.four_eyes },
               { name: "auto_pass_score", ...field("review", "auto_pass_score"), type: "number", value: s.review.auto_pass_score },
+              { name: "fix_attempts", ...field("review", "fix_attempts"), type: "number", value: s.review.fix_attempts ?? 2 },
             ]} />
           </div>
           <div className="mt-4">

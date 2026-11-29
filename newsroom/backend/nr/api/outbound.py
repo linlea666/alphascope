@@ -136,7 +136,17 @@ def heartbeat(body: HeartbeatIn, authorization: str | None = Header(None), s: Se
                           WHERE cardinality(CAST(:scope AS bigint[])) = 0 OR id = ANY(:scope) ORDER BY id""",
                     {"scope": t["account_ids"] or []})
     s.commit()
-    return {"ok": True, "as_of": now(), "token": t["name"], "accounts": accounts}
+    return {"ok": True, "as_of": now(), "token": t["name"], "accounts": accounts, "others_ready": others_ready(s, t)}
+
+
+def others_ready(s: Session, t: dict) -> list[dict]:
+    """Ready posts for accounts outside this token's scope, per account: another browser posts those, and an
+    extension showing "nothing to post" says so instead of looking stuck."""
+    if not t["account_ids"]:
+        return []
+    return rows(s, f"""SELECT r.handle, count(*) AS n FROM ({READY}) r
+                       WHERE NOT r.account_id = ANY(:scope) GROUP BY r.handle ORDER BY r.handle""",
+                {"now": now(), "scope": t["account_ids"]})
 
 
 @router.post("/feed/{article_id}/claim")

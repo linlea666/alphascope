@@ -1313,6 +1313,10 @@
       "name": "AI review pass mark",
       "desc": "A draft whose review totals this much (mean of the seven scores x 20, out of 100) goes to Ready even if the reviewer wanted a polish; a reject or a risk score under 3 still goes to a person. 0 turns it off."
     },
+    "review__fix_attempts": {
+      "name": "AI fact-check rewrites",
+      "desc": "How many times the AI fact checker may rewrite a draft the fact check stopped before it goes to a person. 0 turns it off."
+    },
     "expiry__ready_hours": {
       "name": "Keep ready at least (hours)",
       "desc": "Once approved, a post stays on the ready list at least this long, however old its event. Too short and everything expires when nobody is there to post."
@@ -1998,6 +2002,7 @@
     "offline": "offline (last {at})",
     "today": "{n} today",
     "pending": "{n} to report",
+    "stranded": "· {n} ready posts are waiting for it, but it's offline",
     "state": {
       "idle": "idle",
       "waiting": "waiting",

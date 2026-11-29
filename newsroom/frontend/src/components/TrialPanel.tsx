@@ -11,7 +11,7 @@ type Acc = { id: number; handle: string; platform: string; venues: string[]; sta
 type ModelOpt = { id: number; name: string; model: string; last_test_ok: boolean | null };
 type StyleOpt = { key: string; name: string; language: string };
 // the house voices for X come first; the rest of the library stays available
-const HOUSE = ["whale_alert", "degen", "dossier", "crowd", "outcome", "one_liner"];
+const HOUSE = ["whale_alert", "degen", "dossier", "crowd", "outcome", "one_liner", "clean_alert"];
 
 export function TrialPanel({ eventId, venue, accounts, models, styles }: {
   eventId: number; venue: string; accounts: Acc[]; models: ModelOpt[]; styles: StyleOpt[];

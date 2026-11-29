@@ -18,7 +18,8 @@ MULT = {"亿美元": Decimal("1e8"), "亿": Decimal("1e8"), "万美元": Decimal
         "mn": Decimal("1e6"), "b": Decimal("1e9"), "bn": Decimal("1e9"), "billion": Decimal("1e9")}
 URL = re.compile(r"https?://\S+")
 HANDLE = re.compile(r"@\w+")
-ADDRESS = re.compile(r"0x[0-9a-fA-F]{3,}(?:…|\.\.\.)?[0-9a-fA-F]*")  # full, or short as 0x9ee…be185
+# full, or short as 0x9ee…be185; a model's near-miss (0x9e...be185) is still an address, never digits to match
+ADDRESS = re.compile(r"(?<![0-9A-Za-z])0x[0-9a-fA-F]{2,}(?:(?:…|\.{2,3})[0-9a-fA-F]{3,})?")
 OKX_REF = re.compile(r"OKX·\d+")
 # boundaries are ASCII-only: Python's \w also matches CJK, and "约1500万" must still yield 1500
 TICKER = re.compile(r"(?<![A-Za-z0-9])(?!(?:MILLION|BILLION|THOUSAND)\b)\$?\d*[A-Z][A-Z0-9]+(?![A-Za-z0-9])")  # BTC, 1000PEPE, $ETH (cashtags)
