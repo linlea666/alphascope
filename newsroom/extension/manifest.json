@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AlphaScope 发布助手",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "minimum_chrome_version": "116",
   "description": "自动领取 Newsroom 已通过的稿件，在 X 发出主帖、串推、配图和评论，并回传帖子链接。Chrome 与 Edge 通用。",
   "permissions": ["storage", "sidePanel", "alarms", "notifications", "debugger"],

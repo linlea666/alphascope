@@ -39,10 +39,8 @@ export class Tab {
     await t.send('Fetch.enable', { patterns: [{ urlPattern: '*/graphql/*Create*Tweet*', requestStage: 'Response' }] }).catch(() => {});
     await t.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
     await t.send('Page.setWebLifecycleState', { state: 'active' }).catch(() => {});
-    // a desktop-sized page whatever the window (a side panel or a small window makes X switch to its narrow layout,
-    // where the profile link the login is read from is not shown)
-    await t.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-      .catch(() => {});
+    // no emulated window size: clicks are placed in the emulated page but delivered to the real window, and a button
+    // outside the real one (a side panel narrows it) was never pressed (2026-11-29, Edge)
     return t;
   }
 
@@ -95,11 +93,15 @@ export class Tab {
     const box = await this.eval((sel) => {
       const el = document.querySelector(sel);
       if (!el) return null;
-      el.scrollIntoView({ block: 'center' });
+      el.scrollIntoView({ block: 'center', inline: 'center' });
       const r = el.getBoundingClientRect();
-      return r.width && r.height ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+      if (!r.width || !r.height) return null;
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return { x, y, inside: x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight };
     }, selector);
     if (!box) throw new StepError(`找不到可点的元素：${selector}`);
+    // a click outside the window is dropped without a word: say so instead of waiting for what never happens
+    if (!box.inside) throw new StepError(`要点的按钮在窗口外面，点不到（${selector}）：把浏览器窗口拉宽一些，或关掉侧边栏`);
     await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
     await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
     await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 });
@@ -146,6 +148,12 @@ export class Tab {
 
   event(method, p) {
     if (method === 'Fetch.requestPaused') return this.paused(p);
+    // "leave this site? your changes may not be saved" when we navigate away from a composer: we mean to leave, and
+    // the browser's own dialog would pull the window to the front and wait for a person
+    if (method === 'Page.javascriptDialogOpening' && p.type === 'beforeunload') {
+      this.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+      return;
+    }
     if (method === 'Network.requestWillBeSent' && CREATE.test(p.request.url) && !this.caught.has(p.requestId)) {
       let reply = false;
       try { reply = !!JSON.parse(p.request.postData || '{}').variables?.reply; } catch { /* body not shown */ }
