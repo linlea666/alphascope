@@ -116,6 +116,9 @@ test('a post that went out from here is never taken again, even while Newsroom s
   assert.equal((await E.choose([post(3), post(4), post(5)], S, now)).post.article_id, 5);
   reset({ me: 'PerpSleuth', history: [{ kind: 'published', article_id: 6 }] });
   assert.equal((await E.choose([post(6)], S, now)).state, 'waiting');
+  // a hand-back Newsroom hasn't heard yet: the post waits for it
+  reset({ me: 'PerpSleuth', outbox: [{ article_id: 8, result: { ok: false, error: 'x' }, tries: 1, last: now }] });
+  assert.equal((await E.choose([post(8), post(9)], S, now)).post.article_id, 9);
 });
 
 test('every post keeps a log of its steps, and the log goes to Newsroom when the post is done', async () => {

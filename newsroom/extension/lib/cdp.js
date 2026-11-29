@@ -1,6 +1,7 @@
 // Drives one X tab through the browser's debugger protocol. Clicks and typing arrive as real input, which X's editor
 // accepts, and the page is told it is focused and active, so it works in a background tab too. While attached, the
 // browser shows its "is debugging this browser" bar: that bar means a post is being prepared.
+import { step as log } from './trace.js';
 import { parseCreated } from './xparse.js';
 
 const tabs = new Map();  // tabId -> Tab
@@ -154,7 +155,8 @@ export class Tab {
       this.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
       return;
     }
-    if (method === 'Network.requestWillBeSent' && CREATE.test(p.request.url) && !this.caught.has(p.requestId)) {
+    if (method === 'Network.requestWillBeSent' && CREATE.test(p.request.url) && p.request.method === 'POST'
+        && !this.caught.has(p.requestId)) {
       let reply = false;
       try { reply = !!JSON.parse(p.request.postData || '{}').variables?.reply; } catch { /* body not shown */ }
       this.pending.set(p.requestId, { reply });
@@ -167,6 +169,7 @@ export class Tab {
     } else if (method === 'Network.loadingFailed' && this.pending.has(p.requestId)) {
       const req = this.pending.get(p.requestId);
       this.pending.delete(p.requestId);
+      log('X 的发帖请求失败', p.errorText);
       this.created.push({ ...req, error: '网络失败：' + p.errorText, unknown: true });
     }
   }
@@ -174,10 +177,16 @@ export class Tab {
   /** A GraphQL answer held for us: a new post's is read, then every answer goes on to the page unchanged. */
   async paused(p) {
     try {
-      if (CREATE.test(p.request.url) && p.responseStatusCode) {
+      // only the post itself: a cross-site preflight (OPTIONS, empty) is not X's answer (2026-11-29, the redesigned
+      // page posts to another host and its preflight was read as "not JSON")
+      if (CREATE.test(p.request.url) && p.request.method === 'POST' && p.responseStatusCode) {
         let reply = false;
         try { reply = !!JSON.parse(p.request.postData || '{}').variables?.reply; } catch { /* body not shown */ }
-        const b = await this.send('Fetch.getResponseBody', { requestId: p.requestId }).catch(() => null);
+        // never hold X's page for long: an answer not read in 5 s is let through and read from Network instead
+        const b = await Promise.race([this.send('Fetch.getResponseBody', { requestId: p.requestId }).catch(() => null),
+          sleep(5000).then(() => null)]);
+        log('截到 X 的发帖请求', `${p.request.method} ${p.responseStatusCode} ${new URL(p.request.url).host}`
+          + (b ? `，返回 ${b.body.length} 字节` : '，5 秒内没读到返回，交给备用方法'));
         if (b) {
           if (p.networkId) { this.caught.add(p.networkId); this.pending.delete(p.networkId); }
           this.created.push({ reply, via: '返回到达前截获', ...parseCreated(b.base64Encoded ? atob(b.body) : b.body) });

@@ -237,15 +237,24 @@ async function fill(tab, i, text) {
     await sleep(500);
     return log(`第 ${i + 1} 条文字已输入`, '文本框，一次输入');
   }
+  const inDialog = await tab.eval(() => !!document.querySelector('[role="dialog"]'));
   if (await tab.paste(text)) {
-    await sleep(600);
-    if (norm(await tab.eval(readBox, SEL.box(i))) === norm(text)) return log(`第 ${i + 1} 条文字已输入`, '粘贴');
-    await tab.clear();
-    await sleep(300);
+    // X may take a moment to show what was pasted: look a few times before deciding it didn't take
+    let got = '';
+    for (let k = 0; k < 6; k++) {
+      await sleep(400);
+      got = await tab.eval(readBox, SEL.box(i)) || '';
+      if (norm(got) === norm(text)) return log(`第 ${i + 1} 条文字已输入`, '粘贴');
+    }
+    // something half in the box is not cleared and typed over: select-all + Backspace once deleted a thread part and
+    // closed the composer (#190); stop before posting instead
+    if (norm(got)) throw new StepError(`第 ${i + 1} 条粘贴后框里的文字不对：${got.slice(0, 80)}`);
   }
   await tab.type(text);
   await sleep(500);
-  log(`第 ${i + 1} 条文字已输入`, '粘贴没生效，逐行输入');
+  log(`第 ${i + 1} 条文字已输入`, '粘贴没生效（框是空的），逐行输入');
+  if (inDialog && !(await tab.eval(() => !!document.querySelector('[role="dialog"]'))))
+    throw new StepError(`输入第 ${i + 1} 条时发帖窗口被关掉了`);
 }
 
 /** What the composer holds now, one string per part. */

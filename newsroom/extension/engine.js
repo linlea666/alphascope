@@ -63,12 +63,13 @@ async function cycle() {
 
 /** The first post that may go now: not skipped or held, in time, for the X account logged in here, and paced. */
 export async function choose(posts, s, now = Date.now()) {
-  const { pace, holds, skip, me, posted: sent, history, alerts } = await store.get('pace', 'holds', 'skip', 'me', 'posted',
-    'history', 'alerts');
+  const { pace, holds, skip, me, posted: sent, history, alerts, outbox } = await store.get('pace', 'holds', 'skip', 'me',
+    'posted', 'history', 'alerts', 'outbox');
   // a post that went out from here (or may have) is never taken again, even while Newsroom still lists it as ready
   // (its record was refused or is still on its way): one post on X, never two
   const out = new Set([...Object.keys(sent).map(Number), ...history.filter((h) => h.kind === 'published').map((h) => h.article_id),
-    ...alerts.filter((a) => a.kind === 'uncertain' || a.kind === 'unrecorded').map((a) => a.article_id)]);
+    ...alerts.filter((a) => a.kind === 'uncertain' || a.kind === 'unrecorded').map((a) => a.article_id),
+    ...outbox.map((o) => o.article_id)]);  // a result (or a hand-back) Newsroom hasn't heard yet: settle that first
   const live = posts.filter((p) => p.account.platform === 'x' && !out.has(p.article_id) && !(skip[p.article_id]?.until > now)
     && !(holds[p.account.handle]?.until > now) && (!p.expires_at || Date.parse(p.expires_at) - now > MIN_LEFT));
   let mine = me ? live.filter((p) => allowed(p).includes(me.toLowerCase())) : live;
