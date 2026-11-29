@@ -90,6 +90,7 @@ export type Account = {
   timezone: string;
   style_key: string | null;
   enabled_styles: string[];
+  post_handles: string[];
   allowed_event_classes: string[];
   min_score: number;
   daily_post_budget: number;

@@ -323,6 +323,8 @@
     "fitsAll": "every event",
     "fitsStar": "star moves",
     "fitsColumns": "columns",
+    "postHandles": "Also posts from these X accounts (comma separated, optional)",
+    "postHandlesHelp": "If this account's posts actually go out from another X account (PerpSleuth, say), list it here so the links the extension or you report are accepted. Links from any account not listed are refused, so nobody else's post is recorded as ours.",
     "zhEdition": "Chinese edition",
     "enEdition": "English edition",
     "noStylesHere": "No style is available for this language on this platform: the square styles are Chinese only.",

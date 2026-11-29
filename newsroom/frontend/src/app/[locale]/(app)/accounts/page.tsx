@@ -43,6 +43,8 @@ export default async function AccountsPage() {
   const fields = (a?: Account): Field[] => [
     { name: "handle", label: t("handle"), value: a?.handle, required: true },
     { name: "display_name", label: t("name"), value: a?.display_name, required: true },
+    { name: "post_handles", label: t("postHandles"), type: "list", value: a?.post_handles ?? [], placeholder: "PerpSleuth",
+      help: t("postHandlesHelp") },
     { name: "language", label: tc("language"), type: "select", options: [{ value: "zh", label: "中文" }, { value: "en", label: "English" }], value: a?.language ?? "zh" },
     { name: "platform", label: t("platform"), type: "select", options: [{ value: "x", label: "X" }, { value: "okx_square", label: "OKX 广场 / OKX Square" },
       { value: "binance_square", label: "币安广场 / Binance Square" }], value: a?.platform ?? "x" },

@@ -323,6 +323,8 @@
     "fitsAll": "全部事件",
     "fitsStar": "明星动态",
     "fitsColumns": "栏目",
+    "postHandles": "也从这些 X 账号发帖（逗号分隔，可不填）",
+    "postHandlesHelp": "这个账号的稿件如果实际用别的 X 账号发（例如 PerpSleuth），把那个用户名填在这里，插件或你回传的帖子链接才会被接受。没填的账号发的链接会被拒绝，防止把别人的帖子记成我们的。",
     "zhEdition": "中文版",
     "enEdition": "英文版",
     "noStylesHere": "这个语言和平台没有可用的风格：广场风格只有中文版。",

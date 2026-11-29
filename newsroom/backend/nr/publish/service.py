@@ -21,15 +21,17 @@ from nr.events.states import InvalidTransition, transition
 X_URL = re.compile(r"^https://(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/(\d{5,25})(?:[/?#].*)?$")
 
 
-def post_id_for(s: Session, platform: str, handle: str, url: str) -> str:
+def post_id_for(s: Session, platform: str, handle: str, url: str, also: list[str] = ()) -> str:
     """The post's id from its URL, after checking the URL belongs to the account's platform (and, on X, to the
-    account itself)."""
+    account itself or one of the other X accounts it posts from)."""
     if platform == "x":
         m = X_URL.match(url)
         if not m:
             raise HTTPException(422, "not an X post URL (https://x.com/<handle>/status/<id>)")
-        if m.group(1).lower() != handle.lstrip("@").lower():
-            raise HTTPException(422, f"the post belongs to @{m.group(1)}, not to @{handle.lstrip('@')}")
+        mine = [h.lstrip("@") for h in (handle, *also)]
+        if m.group(1).lower() not in {h.lower() for h in mine}:
+            raise HTTPException(422, f"the post belongs to @{m.group(1)}, not to {' / '.join('@' + h for h in mine)}"
+                                     " (add it to the account's other X accounts to accept it)")
         return m.group(2)
     hosts = settings_store.get(s, "platforms").get(platform, {}).get("hosts", [])
     parsed = urlparse(url)
@@ -209,7 +211,7 @@ def mark_published(s: Session, article_id: int, user_id: int, x_url: str | None,
     if blockers:
         raise HTTPException(423, "; ".join(blockers))
     x_url = (x_url or "").strip()
-    post_id = post_id_for(s, art["platform"], art["handle"], x_url) if x_url else None
+    post_id = post_id_for(s, art["platform"], art["handle"], x_url, art["post_handles"]) if x_url else None
     if published_at > now + timedelta(minutes=5):
         raise HTTPException(422, "published_at is in the future")
     v = versions.current_version(s, article_id)

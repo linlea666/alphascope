@@ -48,6 +48,7 @@ def scoped(t: dict, account_id: int) -> None:
 
 READY = """
     SELECT a.id AS article_id, a.expires_at, a.claimed_by_token, a.claimed_at, acc.id AS account_id, acc.handle,
+           acc.post_handles,
            acc.platform, a.language, v.body, v.thread, v.reply_text, v.style_key, ne.event_class, ne.coin,
            -- the card drawn from this version's facts, else the newest one of the same card for the event
            (SELECT m.id FROM media_asset m JOIN fact_packet mp ON mp.id = m.fact_packet_id
@@ -61,7 +62,7 @@ READY = """
 
 def post(r: dict) -> dict:
     return {"article_id": r["article_id"], "account": {"id": r["account_id"], "handle": r["handle"],
-                                                       "platform": r["platform"]},
+                                                       "post_handles": r["post_handles"], "platform": r["platform"]},
             "language": r["language"], "posts": [r["body"], *(r["thread"] or [])], "reply": r["reply_text"],
             "image_url": f"/api/feed/assets/{r['asset_id']}" if r["asset_id"] else None,
             "expires_at": r["expires_at"], "style": r["style_key"], "event": {"class": r["event_class"], "coin": r["coin"]}}
@@ -77,7 +78,8 @@ def ready_posts(account: str | None = Query(None, max_length=64), language: Lite
     out = rows(s, READY + """
         AND (a.claimed_by_token IS NULL OR a.claimed_by_token = :tok OR a.claimed_at < :stale)
         AND (cardinality(CAST(:scope AS bigint[])) = 0 OR acc.id = ANY(:scope))
-        AND (CAST(:acc AS text) IS NULL OR acc.handle = :acc OR CAST(acc.id AS text) = :acc)
+        AND (CAST(:acc AS text) IS NULL OR lower(acc.handle) = lower(:acc) OR CAST(acc.id AS text) = :acc
+             OR lower(:acc) = ANY(SELECT lower(h) FROM unnest(acc.post_handles) h))
         AND (CAST(:lang AS text) IS NULL OR a.language = :lang)
         ORDER BY a.expires_at NULLS LAST LIMIT :n""",
         {"now": t_now, "tok": t["id"], "stale": t_now - CLAIM_FOR, "scope": t["account_ids"] or [], "acc": account,
@@ -130,8 +132,18 @@ def result(article_id: int, body: ResultIn, authorization: str | None = Header(N
                      reason=(body.error or "")[:500], after={"token": t["name"]})
         s.commit()
         return {"ok": True, "requeued": True}
+    done = one(s, """SELECT id, matches_version, guard_report->>'status' AS guard FROM publication_record
+                     WHERE article_id = :a AND status = 'published' AND api_token_id = :t
+                       AND (CAST(:u AS text) IS NULL OR x_url = :u)""",
+               {"a": article_id, "t": t["id"], "u": (body.x_url or "").strip() or None})
+    if done:  # the same result sent again (a retry after a timeout): it is already recorded
+        s.commit()
+        return {"ok": True, "publication_id": done["id"], "matches_version": done["matches_version"],
+                "guard": done["guard"], "already": True}
+    # a post this token took while it was ready may have gone out just as it expired: it is still recorded
     pid = pub.mark_published(s, article_id, t["created_by"], body.x_url, body.published_at or now(), now(),
-                             body.final_text, channel=t["channel"], reply_url=body.reply_url, api_token_id=t["id"])
+                             body.final_text, channel=t["channel"], reply_url=body.reply_url, api_token_id=t["id"],
+                             allow_expired=a["claimed_by_token"] == t["id"])
     s.execute(text("UPDATE article SET claimed_by_token = NULL, claimed_at = NULL WHERE id = :a"), {"a": article_id})
     check = one(s, "SELECT matches_version, guard_report->>'status' AS guard FROM publication_record WHERE id = :p",
                 {"p": pid})

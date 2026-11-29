@@ -3,6 +3,7 @@ audit log, jobs and data-source health."""
 
 import hashlib
 import json
+import re
 from datetime import timedelta
 from typing import Literal
 
@@ -127,8 +128,19 @@ class AccountIn(BaseModel):
     authorization_status: Literal["pending", "authorized", "expired", "revoked"] = "pending"
     authorization_expires_at: str | None = None
     authorization_note: str | None = Field(None, max_length=1000)
+    # other X accounts this account posts from: a post on any of them is accepted when recorded
+    post_handles: list[str] = Field(default_factory=list, max_length=10)
     # house styles this account posts in (base keys); only these produce posts for it
     enabled_styles: list[str] = Field(default_factory=lambda: list(X_STYLES), min_length=1, max_length=20)
+
+    @field_validator("post_handles", mode="before")
+    @classmethod
+    def _post_handles(cls, v):
+        v = [h.strip().lstrip("@") for h in (v or []) if h and h.strip().lstrip("@")]
+        bad = [h for h in v if not re.fullmatch(r"[A-Za-z0-9_]{1,15}", h)]
+        if bad:
+            raise ValueError(f"not X handles: {', '.join(bad)}")
+        return list(dict.fromkeys(v))
 
     @field_validator("enabled_styles")
     @classmethod

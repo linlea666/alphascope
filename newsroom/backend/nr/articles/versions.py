@@ -56,7 +56,8 @@ def parts_of(headline: str, body: str, thread: list | None, reply: str | None = 
 def load(s: Session, article_id: int) -> dict:
     a = s.execute(text("""
         SELECT a.*, ne.current_fact_packet_id, ne.gate_status, ne.state AS event_state, acc.long_post_allowed,
-               acc.style_key, acc.handle, acc.status AS account_status, acc.platform
+               acc.style_key, acc.handle, acc.status AS account_status, acc.platform,
+               acc.post_handles
         FROM article a JOIN news_event ne ON ne.id = a.news_event_id JOIN editorial_account acc ON acc.id = a.account_id
         WHERE a.id = :i"""), {"i": article_id}).mappings().first()
     if a is None:
