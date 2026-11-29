@@ -33,7 +33,7 @@ def run(parts: dict[str, str], packet: dict, *, facts_used: list[str], version_p
         if m and (seen is None or (now or datetime.now(UTC)) - seen > timedelta(hours=RECENT_HOURS)):
             findings.append({"part": name, "code": "RECENCY_STALE", "span": list(m.span()), "text": m.group(0),
                              "detail": f"'just now' only within {RECENT_HOURS}h of the observation", "severity": "fail"})
-    ids = {f["id"] for f in packet["facts"]}
+    ids = {f["id"] for f in [*packet["facts"], *carried]}
     unknown = sorted(set(facts_used) - ids)
     if unknown:
         findings.append({"part": "facts_used", "code": "UNKNOWN_FACT", "span": None, "text": ", ".join(unknown),

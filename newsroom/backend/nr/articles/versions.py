@@ -76,15 +76,12 @@ def style_forbidden(s: Session, style_key: str | None) -> list[str]:
 def carried_facts(s: Session, article_id: int, packet_id: int, parts: dict[str, str]) -> list[dict]:
     """The same text, checked before on older facts: the market-driven figures it quoted then (mark price, paper P&L,
     distance to liquidation, balance...) still stand as a snapshot of that moment, for expiry.snapshot_hours behind the
-    latest facts; so do the position's value, margin, liquidation price and multiple of the account while its size and
-    leverage are unchanged. The story's own facts (a size, the leverage, an open or a close) are never carried: they
-    must hold on the latest packet."""
-    from nr.facts.builder import MARKET_SCALED, VOLATILE, VOLATILE_PREFIXES
+    latest facts; while the position is still open, so does every other figure it quoted (see below)."""
+    from nr.facts.builder import VOLATILE, VOLATILE_PREFIXES
     thread = [parts[k] for k in sorted((k for k in parts if k.startswith("thread.")), key=lambda k: int(k[7:]))]
     hours = settings_store.get(s, "expiry").get("snapshot_hours", 6)
-    held = ("position.size", "position.leverage")  # what has to be the same for a value move to be the market's
-    now = {f["id"]: f["value"] for f in s.execute(text("SELECT content FROM fact_packet WHERE id = :p"),
-                                                    {"p": packet_id}).scalar_one()["facts"] if f["id"] in held}
+    now = {f["id"] for f in s.execute(text("SELECT content FROM fact_packet WHERE id = :p"),
+                                       {"p": packet_id}).scalar_one()["facts"]}
     packets = s.execute(text("""
         SELECT p.content FROM fact_packet p WHERE p.id <> :p
           AND p.built_at >= (SELECT built_at FROM fact_packet WHERE id = :p) - make_interval(hours => :h)
@@ -93,11 +90,13 @@ def carried_facts(s: Session, article_id: int, packet_id: int, parts: dict[str, 
             AND coalesce(v.thread, '[]'::jsonb) = CAST(:th AS jsonb))"""),
         {"a": article_id, "p": packet_id, "h": int(hours), "b": parts.get("body") or "",
          "th": json.dumps(thread, ensure_ascii=False)}).scalars()
+    # the user's rule (2026-11-29): a draft is a snapshot of when it was written, and small moves since are fine. While
+    # the position is still open, every figure the same text was checked on stands (a whale that added again makes the
+    # size in the post a little old, not wrong); once it is closed, only the market's figures do, and a post saying
+    # "still holding" fails, as it should (publish.expiry.retire_overtaken then takes it off the desk)
     out = []
     for c in packets:
-        same = all(now.get(k) == next((f["value"] for f in c["facts"] if f["id"] == k), None) for k in held)
-        out += [f for f in c["facts"] if f["id"] in VOLATILE or f["id"].startswith(VOLATILE_PREFIXES)
-                or (same and "position.size" in now and f["id"] in MARKET_SCALED)]
+        out += [f for f in c["facts"] if "position.size" in now or f["id"] in VOLATILE or f["id"].startswith(VOLATILE_PREFIXES)]
     return out
 
 

@@ -27,10 +27,6 @@ VOLATILE = {"position.mark_px", "position.unrealized_pnl_usd", "position.liq_dis
 # without changing the story a draft tells (a close and its P&L, an open and its size are not here)
 VOLATILE_PREFIXES = ("crowd.", "book.", "change.recency", "trader.pnl_series", "trader.binance_", "history.binance_",
                      "trader.okx_lead_assets")  # snapshots of other traders and other coins: context, not the story
-# figures the mark price scales while the position itself stays put (same size, same leverage): its value, the margin
-# that implies, the liquidation price and its multiple of the account. A draft may quote them from an earlier packet
-# within the snapshot window, but only while the size and leverage are unchanged (versions.carried_facts)
-MARKET_SCALED = {"position.notional_usd", "position.implied_margin_usd", "position.liq_px", "trader.position_to_account"}
 CONSTRAINT_TEXT = {
     "OBSERVED_SAMPLE": "Data covers AlphaScope's observed sample of traders, not the whole exchange.",
     "NO_IDENTITY": "Who controls the account is unknown; do not guess or imply an identity.",

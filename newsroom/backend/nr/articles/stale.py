@@ -94,8 +94,12 @@ def recover(s: Session, now: datetime, limit: int = 50) -> list[int]:
     from nr.jobs.queue import enqueue
     from nr.publish import expiry
     out = []
+    # also the ones an older, stricter rule sent to a person ("…no longer holds"), tried once more under today's
+    # (2026-11-29 snapshot rule); a draft that still fails is marked so it is not tried again
     for aid, in s.execute(text("""SELECT id FROM article WHERE status = 'stale' AND deleted_at IS NULL
-                                    AND stale_reason LIKE 'facts changed: %' AND (expires_at IS NULL OR expires_at > :now)
+                                    AND (stale_reason LIKE 'facts changed: %'
+                                         OR stale_reason LIKE 'facts changed and the text no longer holds: %')
+                                    AND (expires_at IS NULL OR expires_at > :now)
                                     ORDER BY id LIMIT :n"""), {"n": limit, "now": now}).all():
         try:
             failed = carry(s, aid)
@@ -103,7 +107,7 @@ def recover(s: Session, now: datetime, limit: int = 50) -> list[int]:
             failed = str(e.detail)
         if failed:
             s.execute(text("UPDATE article SET stale_reason = :r WHERE id = :a"),
-                      {"r": f"facts changed and the text no longer holds: {failed}"[:500], "a": aid})
+                      {"r": f"facts moved past the snapshot: {failed}"[:500], "a": aid})
             continue
         # approved in this very text (the earliest version with it predates the approval)?
         approved = s.execute(text("""

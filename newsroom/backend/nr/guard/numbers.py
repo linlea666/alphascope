@@ -29,6 +29,7 @@ ZH_DATE = re.compile(r"(\d{1,2})月(\d{1,2})日")
 ZH_MONTH = re.compile(r"(?<![\d-])(\d{1,2})月(?![\d日])")  # "9月以来": a month on its own
 EN_DATE = re.compile(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})\b", re.I)
 YEAR = re.compile(r"(?<![\d.])(20\d{2})(?=年|\s|$|[,.;)])")
+UNIT_NEXT = re.compile(r"\s*(?:万|亿|千|百|美元|美金|刀|枚|个|倍|%|x\b|[kKmMbB]\b|thousand|million|billion|BTC|ETH|SOL)", re.I)
 CLOCK = re.compile(r"(?<!\d)(\d{1,2}):(\d{2})(?!\d)")
 NUMBER = re.compile(
     r"(?<![A-Za-z0-9_.])(?P<cur>\$)?(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*"
@@ -184,6 +185,9 @@ def check(text: str, facts: list[dict], allow: list[str]) -> list[Finding]:
             findings.append(Finding("UNMATCHED_TIME", m.span(), m.group(0), "time not in the fact packet"))
         work = _blank(work, [m.span()])
     for m in list(YEAR.finditer(work)):
+        # "约 2077 万美元" is an amount with a space before its unit, not the year 2077: left to the number check
+        if UNIT_NEXT.match(work, m.end()):
+            continue
         if int(m.group(1)) not in years:
             findings.append(Finding("UNMATCHED_DATE", m.span(), m.group(0), "year not in the fact packet"))
         work = _blank(work, [m.span()])

@@ -44,9 +44,30 @@ def extend_for_ready(s: Session, article_id: int) -> None:
                           WHERE id = :a"""), {"h": int(hours), "a": article_id})
 
 
+def retire_overtaken(s: Session) -> list[int]:
+    """Unpublished drafts about a position that is no longer open (closed, or no longer seen): what they say ("still
+    adding", "1.2% from liquidation") is not true any more and no rewording fixes it, so they leave the desk on their
+    own, with the reason, instead of waiting for a person. The close is a story of its own."""
+    rows_ = s.execute(text(f"""
+        SELECT a.id, a.account_id FROM article a JOIN article_version v ON v.id = a.current_version_id
+        JOIN news_event ne ON ne.id = a.news_event_id JOIN fact_packet fp ON fp.id = ne.current_fact_packet_id
+        WHERE a.deleted_at IS NULL AND a.status IN ({", ".join(f"'{x}'" for x in LIVE)})
+          AND EXISTS (SELECT 1 FROM unnest(v.facts_used) u WHERE u LIKE 'position.%')
+          AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(fp.content->'facts') f WHERE f->>'id' = 'position.size')
+        LIMIT 200""")).mappings().all()
+    for a in rows_:
+        s.execute(text("""UPDATE article SET status = 'expired', updated_at = now(), claimed_by_token = NULL, claimed_at = NULL,
+                          stale_reason = 'the position is no longer open: the draft is about a position that has gone'
+                          WHERE id = :a"""), {"a": a["id"]})
+        audit.record(s, "article.overtaken", "article", a["id"], actor_kind="system", account_id=a["account_id"],
+                     reason="position no longer open")
+    return [a["id"] for a in rows_]
+
+
 def expire_due(sf: sessionmaker, now: datetime) -> int:
     from nr.articles.stale import recover
     with sf() as s:
+        retire_overtaken(s)
         recover(s, now)
         # drafts written before expiry existed get their shelf life from their event, once
         for aid, eid in s.execute(text(f"""SELECT id, news_event_id FROM article WHERE expires_at IS NULL

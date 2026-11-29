@@ -395,12 +395,13 @@ def test_the_platforms_running_figures_do_not_make_a_draft_stale():
     assert material_changes(old, new) == []
 
 
-def _new_packet(s, eid, change: dict, later: timedelta = timedelta(minutes=30)) -> tuple[int, int]:
-    """A new packet version for the event, built `later` than the current one, with some facts' values changed;
-    returns (old id, new id)."""
+def _new_packet(s, eid, change: dict, later: timedelta = timedelta(minutes=30), drop: str | None = None) -> tuple[int, int]:
+    """A new packet version for the event, built `later` than the current one, with some facts' values changed (and
+    the facts starting with `drop` gone); returns (old id, new id)."""
     old_id, content = s.execute(text("""SELECT p.id, p.content FROM fact_packet p JOIN news_event e
                                         ON e.current_fact_packet_id = p.id WHERE e.id = :e"""), {"e": eid}).one()
-    content["facts"] = [{**f, "value": change.get(f["id"], f["value"])} for f in content["facts"]]
+    content["facts"] = [{**f, "value": change.get(f["id"], f["value"])} for f in content["facts"]
+                        if not (drop and f["id"].startswith(drop))]
     new_id = s.execute(text("""INSERT INTO fact_packet (news_event_id, version, builder_version, built_at, content,
                                  content_hash, supersedes_id, change_summary, material, gate_status, blocking_issues)
                                SELECT news_event_id, version + 1, builder_version, built_at + :later, CAST(:c AS jsonb),
@@ -433,8 +434,11 @@ def test_a_ready_post_stays_ready_when_the_market_moves_and_other_facts_change(s
         assert pub.mark_published(s, art, nr["chief"], None, NOW, NOW)
 
 
-def test_a_post_whose_own_figure_moved_goes_to_a_person_with_the_reason(sf):
+def test_a_whale_adding_again_keeps_the_post_and_a_closed_position_takes_it_off_the_desk(sf):
+    """The snapshot rule (2026-11-29): while the position is open, the figures the post was written with stand; once
+    it is gone, "still holding" is not true any more and the draft leaves the desk on its own."""
     from nr.articles.stale import on_new_packet
+    from nr.publish.expiry import retire_overtaken
     nr, eid, art = drafted(sf)
     with sf() as s:
         pub.quick_approve(s, art, nr["chief"])
@@ -442,8 +446,13 @@ def test_a_post_whose_own_figure_moved_goes_to_a_person_with_the_reason(sf):
                                         "change.notional_usd": "45000000", "episode.peak_notional_usd": "45000000"})
         on_new_packet(s, eid, old, new, ["position.notional_usd", "position.size"])
         s.commit()
+        assert s.execute(text("SELECT status FROM article WHERE id = :a"), {"a": art}).scalar() == "approved"
+        assert retire_overtaken(s) == []  # still open: nothing to retire
+        _new_packet(s, eid, {}, drop="position.")
+        assert retire_overtaken(s) == [art]
+        s.commit()
         status, why = s.execute(text("SELECT status, stale_reason FROM article WHERE id = :a"), {"a": art}).one()
-    assert status == "stale" and "3000万" in why
+    assert status == "expired" and "no longer open" in why
 
 
 def test_a_positions_value_moving_with_the_price_alone_keeps_the_post(sf):
