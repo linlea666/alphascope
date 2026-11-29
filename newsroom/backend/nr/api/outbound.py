@@ -4,6 +4,7 @@ channel; an expired or killed post is never handed out."""
 
 import hashlib
 import secrets
+import time
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -24,6 +25,8 @@ from nr.publish import service as pub
 router = APIRouter(prefix="/api", tags=["outbound"])
 ADMIN = require_roles("admin")
 CLAIM_FOR = timedelta(minutes=15)  # a claim nobody reported back on is released after this
+WAIT_FOR = 25  # seconds a /feed/wait call may hold, under the web proxy's timeouts
+WAIT_STEP = 2.0  # how often a waiting call looks again
 
 
 def hash_token(raw: str) -> str:
@@ -48,7 +51,7 @@ def scoped(t: dict, account_id: int) -> None:
 
 READY = """
     SELECT a.id AS article_id, a.expires_at, a.claimed_by_token, a.claimed_at, acc.id AS account_id, acc.handle,
-           acc.post_handles,
+           acc.post_handles, acc.long_post_allowed,
            acc.platform, a.language, v.body, v.thread, v.reply_text, v.style_key, ne.event_class, ne.coin,
            -- the card drawn from this version's facts, else the newest one of the same card for the event
            (SELECT m.id FROM media_asset m JOIN fact_packet mp ON mp.id = m.fact_packet_id
@@ -62,18 +65,14 @@ READY = """
 
 def post(r: dict) -> dict:
     return {"article_id": r["article_id"], "account": {"id": r["account_id"], "handle": r["handle"],
-                                                       "post_handles": r["post_handles"], "platform": r["platform"]},
+                                                       "post_handles": r["post_handles"], "platform": r["platform"],
+                                                       "long_posts": r["long_post_allowed"]},
             "language": r["language"], "posts": [r["body"], *(r["thread"] or [])], "reply": r["reply_text"],
             "image_url": f"/api/feed/assets/{r['asset_id']}" if r["asset_id"] else None,
             "expires_at": r["expires_at"], "style": r["style_key"], "event": {"class": r["event_class"], "coin": r["coin"]}}
 
 
-@router.get("/feed/ready")
-def ready_posts(account: str | None = Query(None, max_length=64), language: Literal["zh", "en"] | None = None,
-                limit: int = Query(20, ge=1, le=100), authorization: str | None = Header(None),
-                s: Session = Depends(get_session)):
-    """Approved posts still in time and not taken by another token, soonest to expire first."""
-    t = token_of(s, authorization)
+def ready_for(s: Session, t: dict, account: str | None, language: str | None, limit: int) -> list[dict]:
     t_now = now()
     out = rows(s, READY + """
         AND (a.claimed_by_token IS NULL OR a.claimed_by_token = :tok OR a.claimed_at < :stale)
@@ -84,8 +83,60 @@ def ready_posts(account: str | None = Query(None, max_length=64), language: Lite
         ORDER BY a.expires_at NULLS LAST LIMIT :n""",
         {"now": t_now, "tok": t["id"], "stale": t_now - CLAIM_FOR, "scope": t["account_ids"] or [], "acc": account,
          "lang": language, "n": limit})
+    return [post(r) for r in out]
+
+
+@router.get("/feed/ready")
+def ready_posts(account: str | None = Query(None, max_length=64), language: Literal["zh", "en"] | None = None,
+                limit: int = Query(20, ge=1, le=100), authorization: str | None = Header(None),
+                s: Session = Depends(get_session)):
+    """Approved posts still in time and not taken by another token, soonest to expire first."""
+    t = token_of(s, authorization)
+    posts = ready_for(s, t, account, language, limit)
     s.commit()
-    return {"posts": [post(r) for r in out], "as_of": t_now}
+    return {"posts": posts, "as_of": now()}
+
+
+@router.get("/feed/wait")
+def wait_for_posts(known: str = Query("", max_length=2000), account: str | None = Query(None, max_length=64),
+                   language: Literal["zh", "en"] | None = None, timeout: int = Query(WAIT_FOR, ge=0, le=WAIT_FOR),
+                   authorization: str | None = Header(None), s: Session = Depends(get_session)):
+    """A long poll: answers as soon as a post is ready that is not among `known` (the ids the caller already has), or
+    after `timeout` seconds with whatever is ready. An extension chains these calls to hear of a new post at once."""
+    t = token_of(s, authorization)
+    seen = {int(k) for k in known.split(",") if k.strip().isdigit()}
+    until = time.monotonic() + timeout
+    while True:
+        posts = ready_for(s, t, account, language, 100)
+        s.commit()  # no transaction held open while waiting
+        fresh = [p["article_id"] for p in posts if p["article_id"] not in seen]
+        if fresh or time.monotonic() >= until:
+            return {"posts": posts, "new": fresh, "as_of": now()}
+        time.sleep(WAIT_STEP)
+
+
+class HeartbeatIn(BaseModel):
+    client: str = Field("extension", max_length=40)
+    version: str | None = Field(None, max_length=20)
+    x_handle: str | None = Field(None, max_length=30)
+    state: str = Field(max_length=20)
+    detail: str | None = Field(None, max_length=300)
+    posted_today: int | None = Field(None, ge=0)
+    pending_results: int | None = Field(None, ge=0)
+
+
+@router.post("/feed/heartbeat")
+def heartbeat(body: HeartbeatIn, authorization: str | None = Header(None), s: Session = Depends(get_session)):
+    """What the extension is doing, for the publish center; answers with the accounts this token may post for, so the
+    extension stops for an account that was paused."""
+    t = token_of(s, authorization)
+    s.execute(text("UPDATE api_token SET client_state = CAST(:j AS jsonb), heartbeat_at = now() WHERE id = :i"),
+              {"j": body.model_dump_json(), "i": t["id"]})
+    accounts = rows(s, """SELECT id, handle, post_handles, platform, language, status FROM editorial_account
+                          WHERE cardinality(CAST(:scope AS bigint[])) = 0 OR id = ANY(:scope) ORDER BY id""",
+                    {"scope": t["account_ids"] or []})
+    s.commit()
+    return {"ok": True, "as_of": now(), "token": t["name"], "accounts": accounts}
 
 
 @router.post("/feed/{article_id}/claim")
@@ -99,6 +150,16 @@ def claim(article_id: int, authorization: str | None = Header(None), s: Session 
     scoped(t, r["account_id"])
     if r["claimed_by_token"] not in (None, t["id"]) and r["claimed_at"] and r["claimed_at"] > t_now - CLAIM_FOR:
         raise HTTPException(409, "another client has taken this post")
+    # everything that would refuse the result is checked now, before anything is posted
+    blockers = pub.publish_blockers(s, r["account_id"], t_now)
+    if blockers:
+        raise HTTPException(423, "; ".join(blockers))
+    fresh = one(s, """SELECT ne.gate_status = 'pass' AND v.fact_packet_id IS NOT DISTINCT FROM ne.current_fact_packet_id AS ok
+                      FROM article a JOIN article_version v ON v.id = a.current_version_id
+                      JOIN news_event ne ON ne.id = a.news_event_id WHERE a.id = :a""",
+                {"a": article_id})
+    if not fresh["ok"]:
+        raise HTTPException(409, "the facts changed after approval: review again")
     s.execute(text("UPDATE article SET claimed_by_token = :t, claimed_at = :n WHERE id = :a"),
               {"t": t["id"], "n": t_now, "a": article_id})
     audit.record(s, "feed.claim", "article", article_id, actor_kind="system", account_id=r["account_id"],
@@ -143,7 +204,7 @@ def result(article_id: int, body: ResultIn, authorization: str | None = Header(N
     # a post this token took while it was ready may have gone out just as it expired: it is still recorded
     pid = pub.mark_published(s, article_id, t["created_by"], body.x_url, body.published_at or now(), now(),
                              body.final_text, channel=t["channel"], reply_url=body.reply_url, api_token_id=t["id"],
-                             allow_expired=a["claimed_by_token"] == t["id"])
+                             allow_expired=a["claimed_by_token"] == t["id"], claimed=a["claimed_by_token"] == t["id"])
     s.execute(text("UPDATE article SET claimed_by_token = NULL, claimed_at = NULL WHERE id = :a"), {"a": article_id})
     check = one(s, "SELECT matches_version, guard_report->>'status' AS guard FROM publication_record WHERE id = :p",
                 {"p": pid})
@@ -206,7 +267,7 @@ class TokenIn(BaseModel):
 
 @router.get("/api-tokens")
 def list_tokens(s: Session = Depends(get_session), user: CurrentUser = Depends(ADMIN)):
-    return rows(s, """SELECT id, name, channel, account_ids, active, created_at, last_used_at,
+    return rows(s, """SELECT id, name, channel, account_ids, active, created_at, last_used_at, client_state, heartbeat_at,
                              (SELECT count(*) FROM publication_record p WHERE p.api_token_id = t.id) AS publications
                       FROM api_token t ORDER BY id DESC""")
 

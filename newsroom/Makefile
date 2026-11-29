@@ -27,6 +27,7 @@ web-build:
 
 test:
 	cd backend && .venv/bin/python -m pytest -q
+	cd extension && node --test test/
 
 lint:
 	cd frontend && npm run lint && npx tsc --noEmit

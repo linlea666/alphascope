@@ -8,6 +8,7 @@ import { Badge, Empty, KV, PageHeader, Panel, td, th } from "@/components/ui";
 import { Link } from "@/i18n/routing";
 import { nrGet, nrGetOptional } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
+import { ClientStatus, type ClientState } from "@/components/ClientStatus";
 import { auditName, named, styleLabel, word } from "@/lib/glossary";
 
 const TABS = ["sources", "ai", "agents", "prompts", "styles", "users", "costs", "rules", "jobs", "rpa", "audit"] as const;
@@ -545,22 +546,25 @@ async function Rpa({ locale }: { locale: string }) {
   const [tx, tk] = await Promise.all([getTranslations("settingsX"), getTranslations("tokens")]);
   const [tokens, accounts] = await Promise.all([
     nrGetOptional<{ id: number; name: string; channel: string; account_ids: number[]; active: boolean; created_at: string;
-      last_used_at: string | null; publications: number }[]>("api-tokens"),
+      last_used_at: string | null; publications: number; client_state: ClientState | null; heartbeat_at: string | null }[]>("api-tokens"),
     nrGet<{ id: number; handle: string }[]>("accounts")]);
   if (!tokens) return <NoAccess />;
   const handle = (id: number) => accounts.find((a) => a.id === id)?.handle ?? id;
+  const now = Date.now();
   return (
     <div className="space-y-5">
       <Panel title={tk("title")} hint={tk("hint")}>
         <table className="w-full text-sm">
           <thead><tr><th className={th}>{tk("name")}</th><th className={th}>{tk("channel")}</th><th className={th}>{tk("accounts")}</th>
-            <th className={th}>{tk("lastUsed")}</th><th className={th}>{tk("published")}</th><th className={th} /></tr></thead>
+            <th className={th}>{tk("lastUsed")}</th><th className={th}>{tk("status")}</th><th className={th}>{tk("published")}</th><th className={th} /></tr></thead>
           <tbody>
             {tokens.map((k) => (
               <tr key={k.id} className={`border-b border-border/60 ${k.active ? "" : "opacity-50"}`}>
                 <td className={td}>{k.name}</td><td className={td}>{tk(`ch.${k.channel}`)}</td>
                 <td className={td}>{k.account_ids.length ? k.account_ids.map((i) => `@${handle(i)}`).join(" ") : tk("allAccounts")}</td>
-                <td className={`${td} text-xs`}>{fmtTime(k.last_used_at, locale)}</td><td className={td}>{k.publications}</td>
+                <td className={`${td} text-xs`}>{fmtTime(k.last_used_at, locale)}</td>
+                <td className={`${td} text-xs`}><ClientStatus state={k.client_state} at={k.heartbeat_at} now={now} locale={locale} /></td>
+                <td className={td}>{k.publications}</td>
                 <td className={td}>{k.active ? <Action path={`api-tokens/${k.id}/disable`} tone="danger" confirm={tk("disableConfirm")}>{tk("disable")}</Action>
                   : <Badge>{tk("disabled")}</Badge>}</td>
               </tr>

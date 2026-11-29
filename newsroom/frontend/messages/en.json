@@ -1801,7 +1801,8 @@
       "fail": "report a failure; the post goes back"
     },
     "docs": "Full reference: newsroom/docs/15-publish-api.md in the repository",
-    "legacy": "old single-token API, still works"
+    "legacy": "old single-token API, still works",
+    "status": "Extension"
   },
   "fixes": {
     "title": "One-click fixes",
@@ -1982,5 +1983,21 @@
     "adoptVersion": "Adopt v{v}",
     "adoptConfirm": "Switch the roles on this prompt to v{v}?",
     "reject": "Reject"
+  },
+  "client": {
+    "never": "never connected",
+    "online": "online",
+    "offline": "offline (last {at})",
+    "today": "{n} today",
+    "pending": "{n} to report",
+    "state": {
+      "idle": "idle",
+      "waiting": "waiting",
+      "cooldown": "spacing posts",
+      "posting": "posting",
+      "dry_run": "dry run",
+      "paused": "paused",
+      "error": "error"
+    }
   }
 }

@@ -200,14 +200,16 @@ def hard_findings(report: dict) -> list[dict]:
 
 def mark_published(s: Session, article_id: int, user_id: int, x_url: str | None, published_at: datetime, now: datetime,
                    final_text: str | None = None, channel: str = "manual", reply_url: str | None = None,
-                   api_token_id: int | None = None, allow_expired: bool = False) -> int:
-    """Record a post that went out (by hand, RPA, an extension). The post's link is optional for a manual record."""
+                   api_token_id: int | None = None, allow_expired: bool = False, claimed: bool = False) -> int:
+    """Record a post that went out (by hand, RPA, an extension). The post's link is optional for a manual record.
+    `claimed`: a robot's post it took with a claim, where the account's blockers were checked before it posted; the
+    post is out, so it is recorded even if the account was paused or its budget filled since."""
     art = versions.load(s, article_id)
     if art["status"] == "expired" and not allow_expired:
         raise HTTPException(409, "this draft expired: confirm that you still posted it")
     if art["status"] not in ("approved", "expired"):
         raise HTTPException(409, f"article is {art['status']}, only approved articles can be published")
-    blockers = publish_blockers(s, art["account_id"], now)
+    blockers = [] if claimed else publish_blockers(s, art["account_id"], now)
     if blockers:
         raise HTTPException(423, "; ".join(blockers))
     x_url = (x_url or "").strip()

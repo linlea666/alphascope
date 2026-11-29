@@ -1,0 +1,154 @@
+// Drives one X tab through the browser's debugger protocol. Clicks and typing arrive as real input, which X's editor
+// accepts, and the page is told it is focused and active, so it works in a background tab too. While attached, the
+// browser shows its "is debugging this browser" bar: that bar means a post is being prepared.
+import { parseCreated } from './xparse.js';
+
+const tabs = new Map();  // tabId -> Tab
+
+chrome.debugger.onEvent.addListener((source, method, params) => tabs.get(source.tabId)?.event(method, params));
+chrome.debugger.onDetach.addListener((source, reason) => {
+  const t = tabs.get(source.tabId);
+  if (t) { t.detached = reason || 'detached'; tabs.delete(source.tabId); }
+});
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export class Tab {
+  constructor(tabId) {
+    this.id = tabId;
+    this.detached = null;
+    this.created = [];        // CreateTweet answers in order: {reply: bool, id, handle, error}
+    this.pending = new Map(); // requestId -> {reply}
+  }
+
+  static async attach(tabId) {
+    await chrome.debugger.attach({ tabId }, '1.3');
+    const t = new Tab(tabId);
+    tabs.set(tabId, t);
+    await t.send('Page.enable');
+    await t.send('Network.enable');
+    await t.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+    await t.send('Page.setWebLifecycleState', { state: 'active' }).catch(() => {});
+    return t;
+  }
+
+  async detach() {
+    tabs.delete(this.id);
+    if (!this.detached) await chrome.debugger.detach({ tabId: this.id }).catch(() => {});
+    this.detached = 'done';
+  }
+
+  send(method, params = {}) {
+    if (this.detached) return Promise.reject(new Error(`标签页已断开（${this.detached}）`));
+    return chrome.debugger.sendCommand({ tabId: this.id }, method, params);
+  }
+
+  /** Runs fn(...args) in the page and returns its JSON result. */
+  async eval(fn, ...args) {
+    const r = await this.send('Runtime.evaluate', { expression: `(${fn})(...${JSON.stringify(args)})`,
+      awaitPromise: true, returnByValue: true, userGesture: true });
+    if (r.exceptionDetails) throw new Error('页面脚本出错：' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
+    return r.result.value;
+  }
+
+  /** Polls fn in the page until it returns something truthy. */
+  async waitFor(fn, args = [], { timeout = 30000, every = 500, what = '页面元素' } = {}) {
+    const until = Date.now() + timeout;
+    for (;;) {
+      const v = await this.eval(fn, ...args).catch((e) => { if (this.detached) throw e; return null; });
+      if (v) return v;
+      if (Date.now() > until) throw new StepError(`等待超时：${what}`);
+      await sleep(every);
+    }
+  }
+
+  async navigate(url) {
+    await this.send('Page.navigate', { url });
+    await sleep(1500);
+  }
+
+  /** A real mouse click in the middle of the element. */
+  async click(selector) {
+    const box = await this.eval((sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      return r.width && r.height ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+    }, selector);
+    if (!box) throw new StepError(`找不到可点的元素：${selector}`);
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
+    await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+  }
+
+  /** Pastes text into the focused editor, as a person pasting from the clipboard: one step, newlines and emoji kept,
+   *  and no autocomplete popup (a line ending in $BTC or @name) can swallow an Enter. */
+  async paste(text) {
+    return this.eval((t) => {
+      const el = document.activeElement;
+      if (!el || !el.isContentEditable) return false;
+      const dt = new DataTransfer();
+      dt.setData('text/plain', t);
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      return true;
+    }, text);
+  }
+
+  /** Empties the focused editor. */
+  async clear() {
+    const a = { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 };
+    await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...a, commands: ['selectAll'] });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...a });
+    const b = { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 };
+    await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...b });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...b });
+  }
+
+  /** Types into the focused editor line by line, pressing Enter between lines as a person would. */
+  async type(text) {
+    const lines = text.split('\n');
+    for (const [i, line] of lines.entries()) {
+      if (line) await this.send('Input.insertText', { text: line });
+      if (i < lines.length - 1) {
+        const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+        await this.send('Input.dispatchKeyEvent', { type: 'keyDown', ...key, text: '\r' });
+        await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+      }
+      await sleep(40);
+    }
+  }
+
+  // ---- what X answered when we posted ----
+
+  event(method, p) {
+    if (method === 'Network.requestWillBeSent' && /\/graphql\/[^/]+\/CreateTweet/.test(p.request.url)) {
+      let reply = false;
+      try { reply = !!JSON.parse(p.request.postData || '{}').variables?.reply; } catch { /* body not shown */ }
+      this.pending.set(p.requestId, { reply });
+    } else if (method === 'Network.loadingFinished' && this.pending.has(p.requestId)) {
+      const req = this.pending.get(p.requestId);
+      this.pending.delete(p.requestId);
+      this.send('Network.getResponseBody', { requestId: p.requestId })
+        .then((b) => this.created.push({ ...req, ...parseCreated(b.base64Encoded ? atob(b.body) : b.body) }))
+        .catch((e) => this.created.push({ ...req, error: '读不到 X 的返回：' + e.message, unknown: true }));
+    } else if (method === 'Network.loadingFailed' && this.pending.has(p.requestId)) {
+      const req = this.pending.get(p.requestId);
+      this.pending.delete(p.requestId);
+      this.created.push({ ...req, error: '网络失败：' + p.errorText, unknown: true });
+    }
+  }
+
+  /** The n-th CreateTweet answer (0-based) once it arrives, or null after the timeout. */
+  async created_(n, timeout) {
+    const until = Date.now() + timeout;
+    while (this.created.length <= n) {
+      if (this.detached || Date.now() > until) return null;
+      await sleep(300);
+    }
+    return this.created[n];
+  }
+}
+
+/** A step that failed in a way we understand (an element missing, a wait that ran out). */
+export class StepError extends Error {}

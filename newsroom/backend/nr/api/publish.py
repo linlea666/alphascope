@@ -132,7 +132,8 @@ def publish_center(tab: Tab = "ready", language: Literal["zh", "en"] | None = No
         if pair and cards else []
     return {"tab": tab, "cards": cards, "siblings": siblings, "counts": counts, "now": p["now"], "today": today,
             "styles": styles, "agents": [r["agent_key"] for r in agents],
-            "robots": rows(s, "SELECT name, channel, last_used_at FROM api_token WHERE active ORDER BY last_used_at DESC NULLS LAST")}
+            "robots": rows(s, """SELECT name, channel, last_used_at, client_state, heartbeat_at FROM api_token
+                                    WHERE active ORDER BY last_used_at DESC NULLS LAST""")}
 
 
 @router.post("/articles/{article_id}/revise")

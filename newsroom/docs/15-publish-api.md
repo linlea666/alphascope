@@ -122,6 +122,7 @@ Authorization: Bearer nrt_xxxxxxxx
 | `reply` | 主帖发出后，作为第一条评论发出；为 `null` 时不发 |
 | `image_url` | 配图下载路径，前面拼上 `BASE`；为 `null` 时没有配图 |
 | `expires_at` | 过了这个时间就不要再发 |
+| `account.long_posts` | `true` 表示这个账号能发长帖；否则每条按 X 规则不超过 280（中文和 emoji 算 2，链接算 23） |
 
 ### 3.2 领取
 
@@ -135,6 +136,8 @@ Authorization: Bearer nrt_xxxxxxxx
 
 - 领取 15 分钟内别的令牌拿不到这篇；超时没回传，会自动释放给别人。
 - 同一个令牌可以重复领取同一篇，用来续期。
+- **领取时就检查能不能发**：账号暂停、紧急停止、授权撤销、今天已达上限（423），审过后事实有变（409）。领取成功就可以发；自动发布的程序应在按「发布」前**再领取一次**，作为最后一次检查。
+- 领取成功、发出之后，即使账号恰好被暂停或上限已满，回传仍会被记录（帖子已经在 X 上了）。
 
 ### 3.3 下载配图
 
@@ -195,6 +198,29 @@ Authorization: Bearer nrt_xxxxxxxx
 
 字段都可选。建议在发布后 1 小时、24 小时各回填一次。数据会进入发布记录的表现栏和每周质量报告。
 
+### 3.6 等待新稿件（长轮询）
+
+`GET /api/feed/wait?known=139,140&timeout=25`
+
+- `known`：调用方已经知道的稿件 id（逗号分隔）。
+- 有一篇**不在 `known` 里**的可发稿件出现时立即返回；否则最多等 `timeout` 秒（最多 25）再返回。
+- 也接受 `account`、`language`，含义同 3.1。
+
+返回 `{"posts": [...], "new": [141], "as_of": "..."}`，`posts` 同 3.1。插件把一次次 `wait` 接起来，稿件一通过几秒内就能知道。
+
+### 3.7 心跳
+
+`POST /api/feed/heartbeat`
+
+```json
+{"client": "chrome", "version": "0.2.0", "x_handle": "PerpSleuth", "state": "idle",
+ "detail": "没有待发稿件", "posted_today": 3, "pending_results": 0}
+```
+
+- `state`：`idle`、`waiting`、`cooldown`、`posting`、`dry_run`、`paused`、`error`。
+- 「发布中心」和「接口令牌」页据此显示插件是否在线（2 分钟内有心跳）、登录的 X 账号和状态。
+- 返回 `{"ok": true, "token": "令牌名", "accounts": [{"id", "handle", "post_handles", "platform", "language", "status"}]}`：这个令牌能发的账号。
+
 ## 4. 错误和处理
 
 错误返回的格式是 `{"detail": "..."}`。
@@ -210,7 +236,7 @@ Authorization: Bearer nrt_xxxxxxxx
 | 409 | `the posted text fails the claims guard` | `final_text` 没通过事实检查 | 提示用户到 X 上改正或删帖，不记录 |
 | 422 | `the post belongs to @PerpSleuth, not to @alphascope_global (...)` | 链接里的 X 用户名既不是 `handle`，也不在 `post_handles` 里 | **不要重发。** 提示用户到「账号 → 编辑 → 也从这些 X 账号发帖」填上这个用户名并保存，然后回传同一个结果 |
 | 422 | `not an X post URL (...)` | `x_url` 格式不对 | 改用主帖的真实链接再回传 |
-| 423 | 例如 `account is paused`、`account authorization is revoked`、`daily post budget reached (5/5)` | 账号暂停、授权被撤销或过期、紧急停止中，或今天的发布已达上限 | 未发：停止发布。已发：保存结果，等用户处理后再回传 |
+| 423 | 领取时：例如 `account is paused`、`account authorization is revoked`、`daily post budget reached (5/5)` | 账号暂停、授权被撤销或过期、紧急停止中，或今天的发布已达上限 | 未发：停止发布。已发：保存结果，等用户处理后再回传 |
 | 网络错误或 5xx | — | 网络或服务器问题 | 稍后用同一个结果重试，不要重发帖子 |
 
 ## 5. 账号对应（handle 和 post_handles）
@@ -272,6 +298,10 @@ const { body } = await api("/api/feed/ready?language=en");
 for (const p of body.posts) await publishOne(p);
 ```
 
-## 7. 旧接口
+## 7. AlphaScope 发布助手（官方插件）
+
+仓库 `newsroom/extension/` 是按本文实现的 Chrome / Edge 插件，安装和使用见那里的 README。
+
+## 8. 旧接口
 
 `GET /api/rpa/next` 和 `POST /api/rpa/plans/{id}/result` 是按排期发布的单令牌接口，仍然可用。它们也返回评论区内容 `reply`，配图只返回这篇稿件对应的那一张。

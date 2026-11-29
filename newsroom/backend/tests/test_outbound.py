@@ -110,3 +110,41 @@ def test_a_result_sent_twice_or_just_after_expiry_is_recorded_once(client, sf):
     assert again["already"] and again["publication_id"] == first.json()["publication_id"]
     with sf() as s:
         assert s.execute(text("SELECT count(*) FROM publication_record")).scalar() == 1
+
+
+def test_an_extension_waits_for_new_posts_and_reports_how_it_is(client, sf):
+    nr, art = ready(sf)
+    h = login(client, "chief")
+    bot = {"Authorization": "Bearer " + client.post("/api/api-tokens", json={"name": "chrome"}, headers=h).json()["token"]}
+    got = client.get("/api/feed/wait", params={"timeout": 0}, headers=bot).json()
+    assert got["new"] == [art] and got["posts"][0]["account"]["long_posts"] in (True, False)
+    assert client.get("/api/feed/wait", params={"timeout": 0, "known": str(art)}, headers=bot).json()["new"] == []
+    r = client.post("/api/feed/heartbeat", json={"client": "chrome", "version": "0.2.0", "x_handle": "PerpSleuth",
+                                                 "state": "idle", "posted_today": 2}, headers=bot)
+    assert r.status_code == 200 and all({"handle", "post_handles", "status"} <= set(a) for a in r.json()["accounts"])
+    tokens = client.get("/api/api-tokens", headers=h).json()
+    assert tokens[0]["client_state"]["x_handle"] == "PerpSleuth" and tokens[0]["heartbeat_at"]
+    assert client.get("/api/publish", headers=h).json()["robots"][0]["client_state"]["state"] == "idle"
+
+
+def test_a_claim_is_refused_before_posting_and_a_claimed_post_is_recorded_after(client, sf):
+    nr, art = ready(sf)
+    h = login(client, "chief")
+    bot = {"Authorization": "Bearer " + client.post("/api/api-tokens", json={"name": "edge"}, headers=h).json()["token"]}
+    with sf() as s:
+        s.execute(text("UPDATE editorial_account SET daily_post_budget = 0 WHERE id = (SELECT account_id FROM article WHERE id = :a)"),
+                  {"a": art})
+        s.commit()
+    r = client.post(f"/api/feed/{art}/claim", headers=bot)
+    assert r.status_code == 423 and "budget" in r.json()["detail"]
+    with sf() as s:
+        s.execute(text("UPDATE editorial_account SET daily_post_budget = 5 WHERE id = (SELECT account_id FROM article WHERE id = :a)"),
+                  {"a": art})
+        s.commit()
+    assert client.post(f"/api/feed/{art}/claim", headers=bot).status_code == 200
+    with sf() as s:  # the account is paused while the post goes out: what went out is still recorded
+        s.execute(text("UPDATE editorial_account SET status = 'paused' WHERE id = (SELECT account_id FROM article WHERE id = :a)"),
+                  {"a": art})
+        s.commit()
+    r = client.post(f"/api/feed/{art}/result", json={"ok": True}, headers=bot)
+    assert r.status_code == 200, r.text

@@ -1,5 +1,6 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { AutoRefresh } from "@/components/AutoRefresh";
+import { ClientStatus, type ClientState } from "@/components/ClientStatus";
 import { PostCard, type Card } from "@/components/PostCard";
 import { PostList } from "@/components/PostList";
 import { Empty, PageHeader, button, input } from "@/components/ui";
@@ -14,7 +15,7 @@ const TABS = ["ready", "review", "attention", "writing", "published", "trash", "
 const VENUES = ["hyperliquid", "okx", "binance"] as const;
 type D = { tab: string; cards: Card[]; siblings: Card[]; counts: Record<string, number>; now: string;
   today: { published_today: number }; styles: { key: string; name: string; language: string }[]; agents: string[];
-  robots: { name: string; channel: string; last_used_at: string | null }[] };
+  robots: { name: string; channel: string; last_used_at: string | null; client_state: ClientState | null; heartbeat_at: string | null }[] };
 
 /** Posts: every post once, in its final version, in one of a few plain states. "Ready" is the list the RPA and the
  * browser extension take. */
@@ -76,7 +77,9 @@ export default async function PublishPage({ searchParams }: { searchParams: Prom
         <div className="mb-3 rounded border border-border bg-panel px-3 py-2 text-xs">
           {d.robots.length ? <>
             <b className="text-text">{t("robots", { n: d.counts.ready ?? 0 })}</b>
-            <span className="ml-2 text-muted">{d.robots.map((r) => t("robotSeen", { name: r.name, at: fmtTime(r.last_used_at, locale) })).join(" · ")}</span>
+            {d.robots.map((r) => r.heartbeat_at
+              ? <span key={r.name} className="ml-3">{r.name} <ClientStatus state={r.client_state} at={r.heartbeat_at} now={now} locale={locale} /></span>
+              : <span key={r.name} className="ml-3 text-muted">{t("robotSeen", { name: r.name, at: fmtTime(r.last_used_at, locale) })}</span>)}
           </> : <span className="text-muted">{t("noRobots")}</span>}
         </div>
       )}

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AlphaScope 发布助手</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<main>
+  <header>ALPHASCOPE · NEWSROOM</header>
+  <h1>发布助手</h1>
+
+  <section id="status" class="card">
+    <div class="row"><span id="dot"></span><b id="state"></b><span id="mode" class="chip"></span></div>
+    <p id="detail"></p>
+    <p id="facts" class="muted"></p>
+    <div class="row">
+      <button id="toggle"></button>
+      <button id="now" class="quiet">立即检查</button>
+    </div>
+  </section>
+
+  <section id="alerts"></section>
+  <section id="job"></section>
+
+  <section>
+    <h2>发布方式</h2>
+    <label class="radio"><input type="radio" name="mode" value="dry_run"> 演练：自动填好内容，<b>不点发布</b>（第一次用先演练）</label>
+    <label class="radio"><input type="radio" name="mode" value="auto"> 全自动：填好后自动点发布并回传</label>
+  </section>
+
+  <section id="outbox"></section>
+
+  <section>
+    <h2>最近记录</h2>
+    <ol id="history"></ol>
+  </section>
+
+  <details id="settings">
+    <summary>连接与节奏设置</summary>
+    <label>Newsroom 地址<input id="base" autocomplete="off"></label>
+    <label>接口令牌（只保存在这个浏览器里）<input id="token" type="password" autocomplete="off" placeholder="nrt_…（已保存则留空）"></label>
+    <label>这个浏览器的名字（显示在 Newsroom）<input id="client" autocomplete="off" placeholder="chrome / edge"></label>
+    <div class="grid">
+      <label>同一账号间隔（分钟）<input id="gapMin" type="number" min="1" max="240"></label>
+      <label>每小时最多（篇）<input id="hourlyCap" type="number" min="1" max="30"></label>
+      <label>随机多等（秒，最少）<input id="jitterLo" type="number" min="0" max="600"></label>
+      <label>随机多等（秒，最多）<input id="jitterHi" type="number" min="0" max="900"></label>
+      <label>勿扰开始<input id="quietFrom" type="time"></label>
+      <label>勿扰结束<input id="quietTo" type="time"></label>
+    </div>
+    <label class="radio"><input id="foreground" type="checkbox"> 在单独的前台窗口里发（后台标签发不出去时再打开）</label>
+    <div class="row"><button id="save">保存</button><button id="check" class="quiet">测试连接</button></div>
+    <p id="who" class="muted"></p>
+  </details>
+
+  <details>
+    <summary>让它一直在线：必看</summary>
+    <ul class="tips">
+      <li>浏览器要开着，电脑不能睡眠（系统设置 → 电池/能源 → 接电源时防止自动睡眠）。窗口最小化没关系。</li>
+      <li>在这个浏览器里登录要发帖的 X 账号，并保持登录。</li>
+      <li>Chrome：设置 → 性能 → 「始终让这些网站保持活动状态」加上 <code>x.com</code>。</li>
+      <li>Edge：设置 → 系统和性能 → 「从不让这些站点进入睡眠状态」加上 <code>x.com</code>。</li>
+      <li>发帖时浏览器顶部会出现「正在调试此浏览器」的提示条，这是插件在操作 X，不要点「取消」。</li>
+      <li>允许这个浏览器发送系统通知，出问题时会弹通知。</li>
+    </ul>
+  </details>
+
+  <p id="msg" role="status"></p>
+</main>
+<script type="module" src="panel.js"></script>
+</body>
+</html>
