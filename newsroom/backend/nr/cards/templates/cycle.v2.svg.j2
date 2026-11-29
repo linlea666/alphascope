@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" font-family="{{ font }}">
+  <rect width="1200" height="675" fill="{{ c.bg }}"/>
+  <text x="50" y="64" font-size="34" font-weight="700" fill="{{ c.text }}">{{ title }}</text>
+  <text x="50" y="100" font-size="22" fill="{{ c.muted }}">{{ subject }}</text>
+  <text x="1150" y="64" font-size="26" font-weight="700" fill="{{ c.accent }}" text-anchor="end">{{ brand }}</text>
+  {% for t in tiles %}
+  <rect x="{{ 50 + loop.index0 * 277 }}" y="126" width="261" height="112" rx="10" fill="{{ c.panel }}"/>
+  <text x="{{ 70 + loop.index0 * 277 }}" y="162" font-size="19" fill="{{ c.muted }}">{{ t.label }}</text>
+  <text x="{{ 70 + loop.index0 * 277 }}" y="212" font-size="32" font-weight="700" fill="{{ c[t.tone] }}">{{ t.value }}</text>
+  {% endfor %}
+  <rect x="50" y="256" width="1100" height="352" rx="10" fill="{{ c.panel }}"/>
+  <text x="70" y="298" font-size="19" fill="{{ c.muted }}">{{ open_label }}</text>
+  <text x="70" y="372" font-size="54" font-weight="700" fill="{{ c.text }}">{{ open_px }}</text>
+  <text x="70" y="414" font-size="19" fill="{{ c.muted }}">{{ open_at }}</text>
+  <text x="1130" y="298" font-size="19" fill="{{ c.muted }}" text-anchor="end">{{ close_label }}</text>
+  <text x="1130" y="372" font-size="54" font-weight="700" fill="{{ c[tone] }}" text-anchor="end">{{ close_px }}</text>
+  <text x="1130" y="414" font-size="19" fill="{{ c.muted }}" text-anchor="end">{{ close_at }}</text>
+  <line x1="70" y1="500" x2="1110" y2="500" stroke="{{ c[tone] }}" stroke-width="6"/>
+  <polygon points="1130,500 1104,486 1104,514" fill="{{ c[tone] }}"/>
+  <circle cx="70" cy="500" r="10" fill="{{ c.text }}"/>
+  <text x="600" y="560" font-size="24" font-weight="700" fill="{{ c[tone] }}" text-anchor="middle">{{ summary }}</text>
+  <text x="50" y="648" font-size="17" fill="{{ c.muted }}">{{ footer }}</text>
+</svg>

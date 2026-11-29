@@ -137,3 +137,52 @@ def test_a_sample_note_in_a_post_is_stopped_but_a_short_scope_and_a_side_count_a
         assert "SAMPLE_NOTE" not in [f.code for f in phrases.check(t, PACKET, [])], t
     column = {**PACKET, "event": {"class": "column:research"}}  # a research column may discuss its sample
     assert phrases.check("样本里 40 个专家", column, []) == []
+
+
+def test_a_closed_trade_gets_its_own_card():
+    """A post about a cycle that has closed (a column's streak breaker) had no card at all (#181)."""
+    from datetime import UTC, datetime
+    from decimal import Decimal
+
+    import cairosvg
+
+    from nr.cards.render import render_svg
+    from nr.cards.v2 import V2_BUILDERS, pick_card
+    from nr.facts import fmt
+    hours = fmt.duration(Decimal("42.9"))
+    facts = [
+        {"id": "trader", "kind": "text", "value": "frikendelbroodjes", "display": {"zh": ["frikendelbroodjes"], "en": ["frikendelbroodjes"]}},
+        {"id": "streak.before", "kind": "count", "value": 10, "display": fmt.count(10)},
+        {"id": "cycle.direction", "kind": "text", "value": "long", "display": {"zh": ["long"], "en": ["long"]}},
+        {"id": "cycle.opened_at", "kind": "time", "value": "2026-11-27T14:54:13+00:00",
+         "display": fmt.when(datetime(2026, 11, 27, 14, 54, tzinfo=UTC))},
+        {"id": "cycle.closed_at", "kind": "time", "value": "2026-11-29T09:47:54+00:00",
+         "display": fmt.when(datetime(2026, 11, 29, 9, 47, tzinfo=UTC))},
+        {"id": "cycle.holding_hours", "kind": "duration", "value": "42.9", "display": hours[2]},
+        {"id": "cycle.max_notional", "kind": "notional", "value": "890370", "display": fmt.usd(Decimal("890370"))},
+        {"id": "cycle.net_realized_usd", "kind": "realized_pnl", "value": "-13166.58", "display": fmt.usd(Decimal("-13166.58"))},
+        {"id": "cycle.entry_px", "kind": "price", "value": "59330.38", "display": fmt.price(Decimal("59330.38"))},
+        {"id": "cycle.exit_px", "kind": "price", "value": "58488", "display": fmt.price(Decimal("58488"))}]
+    packet = {"event": {"class": "column:streak_breaker", "coin": "BTC", "direction": None},
+              "subject": {"trader_ref": "Streak breaker"}, "facts": facts, "constraints": []}
+    assert pick_card(packet, []) == "cycle_card"
+    for lang in ("zh", "en"):
+        inputs = V2_BUILDERS["cycle_card"](packet, lang, "AlphaScope", "sans-serif")
+        assert inputs["tone"] == "down" and inputs["subject"] == "frikendelbroodjes"
+        svg = render_svg(inputs)
+        assert "59,330" in svg and "58,488" in svg and ("平仓复盘" in svg if lang == "zh" else "Closed trade" in svg)
+        assert cairosvg.svg2png(bytestring=svg.encode())[:4] == b"\x89PNG"
+
+
+def test_no_just_now_anywhere_a_writer_looks():
+    """A post often goes out an hour or two after it is written: "刚刚 / just now" is neither offered nor shown."""
+    from datetime import UTC, datetime, timedelta
+
+    from nr.facts.builder import recency
+    seen = datetime(2026, 11, 29, 10, 0, tzinfo=UTC)
+    assert recency(seen, seen + timedelta(minutes=5))[1] == {"zh": ["过去几小时"], "en": ["in the past few hours"]}
+    texts = {(k, lang): system for k, lang, system, _u in prompts_v4.APPENDED}
+    assert "不写「刚刚」「刚才」" in texts[("reporter", "zh")] and 'never "just now"' in texts[("reporter", "en")]
+    for st in HOUSE_V3:
+        if st["language"] == "zh":
+            assert not any("刚刚" in x for x in [st["guide"], *st.get("examples", [])]), st["key"]

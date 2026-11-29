@@ -15,7 +15,9 @@ L = {
            "last": "上一笔同方向", "now": "当前仓位", "crowd": "多空对决", "tracked": "我们追踪的地址",
            "longs": "多头", "shorts": "空头", "traders": "人", "timers": "择时高手", "rank": "这笔在同方向排第",
            "source": "数据：Hyperliquid 链上公开数据 · AlphaScope 追踪", "book": "整盘持仓", "total": "合计浮盈亏",
-           "value": "仓位价值", "token": "币种"},
+           "value": "仓位价值", "token": "币种", "cycle": "平仓复盘", "realized": "已实现盈亏", "held": "持有时长",
+           "peak": "最大仓位", "streak": "此前连续盈利", "streak_n": "{n} 个周期", "open": "开仓", "close": "平仓",
+           "summary_up": "这一笔赚了 {pnl}", "summary_down": "这一笔亏了 {pnl}"},
     "en": {"notional": "Position value", "leverage": "Leverage", "upl": "Unrealized P&L", "account": "Account value",
            "liq_dist": "To liquidation", "coin": "Coin", "side": "Side", "size": "Size", "entry": "Avg entry",
            "mark": "Mark", "liq": "Liq. price", "curve": "All-time P&L (leaderboard, incl. unrealized)",
@@ -24,10 +26,14 @@ L = {
            "now": "Current position", "crowd": "Longs vs shorts", "tracked": "Wallets we track", "longs": "Longs",
            "shorts": "Shorts", "traders": "wallets", "timers": "Proven timers", "rank": "This one ranks #",
            "source": "Data: Hyperliquid on-chain · tracked by AlphaScope", "book": "Open positions",
-           "total": "Total unrealized P&L", "value": "Value", "token": "Token"},
+           "total": "Total unrealized P&L", "value": "Value", "token": "Token", "cycle": "Closed trade",
+           "realized": "Realized P&L", "held": "Held", "peak": "Peak size", "streak": "Wins in a row before",
+           "streak_n": "{n}", "open": "Open", "close": "Close", "summary_up": "Closed up {pnl}",
+           "summary_down": "Closed down {pnl}"},
 }
 V2_REQUIRES = {"dashboard_card": "position.notional_usd", "record_card": "trader.alltime_pnl_usd",
-               "crowd_card": "crowd.same_side_traders", "book_card": "book.pos2.notional_usd"}
+               "crowd_card": "crowd.same_side_traders", "book_card": "book.pos2.notional_usd",
+               "cycle_card": "cycle.net_realized_usd"}
 
 
 def _facts(packet: dict) -> dict:
@@ -192,8 +198,30 @@ def book_inputs(packet: dict, lang: str, brand: str, font: str) -> dict:
             "total_tone": _tone(f, "book.total_upl_usd")}
 
 
+def cycle_inputs(packet: dict, lang: str, brand: str, font: str) -> dict:
+    """A closed trade from open to close: what it made or lost, how long it was held, how big it got. For a post about
+    a position that is gone (a column's closed cycle), which has nothing for the position dashboard to show."""
+    f, t, ev = _facts(packet), L[lang], packet["event"]
+    side = SIDE[lang].get(str((f.get("cycle.direction") or {}).get("value") or ev.get("direction") or ""), "")
+    tone = _tone(f, "cycle.net_realized_usd")
+    pnl = _signed(f, "cycle.net_realized_usd", lang)
+    tiles = [(t["realized"], pnl, tone), (t["held"], _d(f, "cycle.holding_hours", lang), "text"),
+             (t["peak"], _d(f, "cycle.max_notional", lang), "text")]
+    if "streak.before" in f:
+        tiles.append((t["streak"], t["streak_n"].format(n=_d(f, "streak.before", lang)), "up"))
+    title = f"{ev['coin']} · {side} · {t['cycle']}" if lang == "zh" else f"{ev['coin']} {side} · {t['cycle']}"
+    who = _d(f, "trader", lang) or packet["subject"].get("trader_ref") or ""
+    return {**_base(packet, lang, brand, title), "subject": who, "file": "cycle", "font": font, "tone": tone,
+            "tiles": [{"label": a, "value": b or "—", "tone": c} for a, b, c in tiles],
+            "open_label": t["open"], "open_px": _short(f, "cycle.entry_px", lang) or "—",
+            "open_at": _d(f, "cycle.opened_at", lang) or "",
+            "close_label": t["close"], "close_px": _short(f, "cycle.exit_px", lang) or "—",
+            "close_at": _d(f, "cycle.closed_at", lang) or "",
+            "summary": (t["summary_up"] if tone == "up" else t["summary_down"]).format(pnl=(pnl or "").lstrip("+-"))}
+
+
 V2_BUILDERS = {"dashboard_card": dashboard_inputs, "record_card": record_inputs, "crowd_card": crowd_inputs,
-               "book_card": book_inputs}
+               "book_card": book_inputs, "cycle_card": cycle_inputs}
 
 
 def pick_card(packet: dict, hook_keys: list[str]) -> str | None:
@@ -202,7 +230,7 @@ def pick_card(packet: dict, hook_keys: list[str]) -> str | None:
     order = (["record_card"] if hook_keys[:1] in (["record"], ["last_time"]) else
              ["crowd_card"] if hook_keys[:1] in (["against_timers"], ["top_of_sample"]) else
              ["book_card"] if hook_keys[:1] in (["book_in_profit"], ["opened_many_today"], ["hedge"]) else [])
-    for name in order + ["dashboard_card", "record_card", "crowd_card", "book_card"]:
+    for name in order + ["dashboard_card", "record_card", "crowd_card", "book_card", "cycle_card"]:
         if V2_REQUIRES[name] in facts:
             return name
     return None

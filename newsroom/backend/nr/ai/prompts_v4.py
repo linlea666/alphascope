@@ -243,5 +243,23 @@ def _v6(text: str) -> str:
     return text
 
 
+# v7 (2026-11-29): a post often goes out an hour or two after it is written (review, the robot's pace), so "刚刚 /
+# just now" was dropped at posting time more often than not: it is not written at all
+V7_FIXES = [
+    ("要表达「刚刚 / 过去几小时」，只能用 change.recency",
+     "帖子写好后常常要过一两个小时才发出，所以不写「刚刚」「刚才」；要表达「过去几小时」，只能用 change.recency"),
+    ('For recency use only change.recency ("just", "in the past few\n   hours") when the packet has it;',
+     'A post often goes out an hour or two after it is written, so never "just now" or "moments ago"; for\n   recency use '
+     'only change.recency ("in the past few hours") when the packet has it;'),
+]
+
+
+def _v7(text: str) -> str:
+    for old, new in V7_FIXES:
+        text = text.replace(old, new)
+    return text
+
+
 # appended prompts carry no version: seed gives each key the next free one (the prompt coach numbers versions too)
-APPENDED = [(k, lang, _v6(_v5(system)), user) for k, _v, lang, system, user in SEEDS_V4 if _v6(_v5(system)) != _v5(system)]
+APPENDED = [(k, lang, _v7(_v6(_v5(system))), user) for k, _v, lang, system, user in SEEDS_V4
+            if _v7(_v6(_v5(system))) != _v5(system)]
