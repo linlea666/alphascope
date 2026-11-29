@@ -51,6 +51,8 @@ async function render() {
     d.tokenName ? `令牌：${d.tokenName}` : null].filter(Boolean).join(' · ')
     // ready posts of accounts this token can't post for: the other browser's, so "0" here isn't a stall
     + (d.othersReady?.length ? `\n另外 ${d.othersReady.map((o) => `@${o.handle} 有 ${o.n} 篇`).join('、')}可发，由另一个浏览器（另一个令牌）发` : '');
+  const access = await chrome.permissions.contains({ origins: sites() }).catch(() => true);
+  $('access').hidden = access;
   $('toggle').textContent = d.paused ? '继续发布' : '暂停';
   $('toggle').className = d.paused ? '' : 'danger';
   document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === s.mode; });
@@ -156,9 +158,25 @@ act($('save'), async () => {
   $('settings').querySelector('input')?.blur();
   await render();
 });
+// the sites the publisher has to reach: Newsroom and X. Edge can install an unpacked extension with site access
+// switched off; asking here (a click) turns it back on
+function sites() {
+  let origin = null;
+  try { const u = new URL($('base').value.trim() || store.DEFAULTS.settings.base); origin = `${u.protocol}//${u.hostname}/*`; }
+  catch { /* the save button reports a malformed address */ }
+  return [...(origin ? [origin] : []), 'https://x.com/*'];
+}
 act($('check'), async () => {
-  const r = await send('check');
-  note(`连接正常：令牌「${r.token}」，能发 ${r.accounts.map((a) => '@' + a.handle).join('、') || '所有账号'}`);
+  // asked first and synchronously in the click, before anything else is awaited, so the browser counts it as the user's
+  const granted = await chrome.permissions.request({ origins: sites() }).catch(() => false);
+  try {
+    const r = await send('check');
+    note(`连接正常：令牌「${r.token}」，能发 ${r.accounts.map((a) => '@' + a.handle).join('、') || '所有账号'}`);
+  } catch (e) {
+    throw new Error(granted ? e.message : `${e.message}。插件没有访问 Newsroom / X 的权限：在扩展详情的「站点访问」里把 `
+      + `${sites().join('、')} 打开，再点「测试连接」`);
+  }
+  await render();
 });
 
 chrome.storage.onChanged.addListener(() => render());

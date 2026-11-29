@@ -92,3 +92,18 @@ test('a person settles an uncertain post with its link, and the pause lifts', as
   assert.equal(mem.paused, null);
   assert.equal(mem.alerts.length, 0);
 });
+
+test('an answer that is cut off or is not Newsroom\'s is an error, never data (no "reading filter" crash)', async () => {
+  reset();
+  routes['ready'] = [200, '{"posts": [{"article_id": 1'];  // the server restarted mid-answer
+  const cut = await nr().call('ready');
+  assert.equal(cut.ok, false);
+  assert.match(cut.detail, /不是 Newsroom 的回复/);
+  routes['heartbeat'] = [403, '<html><body>Forbidden by proxy</body></html>'];
+  const refused = await nr().call('heartbeat', { method: 'POST', body: {} });
+  assert.equal(refused.status, 403);
+  assert.match(refused.detail, /Forbidden by proxy/);  // says what answered instead of a bare "403"
+  routes['ready?limit=50'] = [200, '{"posts": ['];
+  await E.tick('test');
+  assert.equal(mem.state.state, 'error');
+});

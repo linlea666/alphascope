@@ -54,7 +54,7 @@ async function cycle() {
   let r;
   try { r = await nr.call('ready?limit=50'); } catch { return status('error', '连不上 Newsroom'); }
   if (r.status === 401) return status('error', '令牌无效或已停用');
-  if (!r.ok) return status('error', `Newsroom ${r.status} ${r.detail}`);
+  if (!r.ok || !Array.isArray(r.body.posts)) return status('error', `Newsroom ${r.status} ${r.detail}`);
   const pick = await choose(r.body.posts, s);
   if (!pick.post) return status(pick.state, pick.detail);
   await publish(nr, s, pick.post);

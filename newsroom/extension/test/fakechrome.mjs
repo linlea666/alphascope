@@ -23,7 +23,8 @@ globalThis.fetch = async (url, opts = {}) => {
   let r = routes[path] ?? [404, { detail: 'no route' }];
   if (typeof r === 'function') r = r(body);
   if (r === 'network') throw new TypeError('fetch failed');
-  return { status: r[0], ok: r[0] < 300, json: async () => r[1] };
+  const text = typeof r[1] === 'string' ? r[1] : JSON.stringify(r[1]);  // a string body is a non-JSON answer
+  return { status: r[0], ok: r[0] < 300, headers: new Headers({ 'content-type': 'text/html' }), text: async () => text };
 };
 export function reset(state = {}) {
   for (const k of Object.keys(mem)) delete mem[k];
