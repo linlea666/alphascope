@@ -7,7 +7,7 @@ from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -22,7 +22,7 @@ from nr.auth.sessions import CurrentUser
 from nr.crypto import encrypt
 from nr.db import get_session
 from nr.feed import health
-from nr.styles import FITS, HOUSE_LANGUAGES, SQUARE_STYLES, X_STYLES
+from nr.styles import FITS, HOUSE_LANGUAGES, SQUARE_STYLES, X_STYLES, styles_for
 
 router = APIRouter(prefix="/api", tags=["admin"])
 ADMIN = require_roles("admin")
@@ -137,6 +137,18 @@ class AccountIn(BaseModel):
         if unknown:
             raise ValueError(f"unknown styles: {', '.join(unknown)}")
         return list(dict.fromkeys(v))
+
+    @model_validator(mode="after")
+    def _styles_for_the_account(self):  # only styles in the account's language, for its platform
+        allowed = styles_for(self.language, self.platform)
+        if "enabled_styles" not in self.model_fields_set:
+            self.enabled_styles = allowed
+        wrong = [k for k in self.enabled_styles if k not in allowed]
+        if wrong:
+            raise ValueError(f"styles not available for a {self.language} {self.platform} account: {', '.join(wrong)}")
+        if not self.enabled_styles:
+            raise ValueError(f"no house style is available for a {self.language} {self.platform} account")
+        return self
 
     @field_validator("positioning", mode="before")
     @classmethod

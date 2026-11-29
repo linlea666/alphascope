@@ -306,7 +306,7 @@
     "platform": "Platform",
     "venues": "Venues covered (comma separated: hyperliquid, okx, binance; X accounts hyperliquid, OKX Square okx, Binance Square binance)",
     "linkInThread": "Full wallet address as the first reply",
-    "styleHelp": "Only the ticked styles write for this account; each lists the events it fits. An event no enabled style fits is not taken by this account. Reporters are not tied to accounts: any reporter writes here in an enabled style (its own default when enabled, otherwise the least used lately). Tick at least one.",
+    "styleHelp": "Only the ticked styles write for this account; each lists the events it fits. An event no enabled style fits is not taken by this account. Reporters are not tied to accounts: any reporter writes here in an enabled style (its own default when enabled, otherwise the least used lately). Only the styles for the account's language and platform are listed: X styles on X, square styles on a square, in the account's language; the list follows the language and platform you pick. Tick at least one.",
     "statusHelp": "Active: gets coverage; paused: trials only; retired: unused",
     "authShort": "Authorization",
     "classesHelp": "None ticked = every event type",
@@ -323,7 +323,9 @@
     "fitsAll": "every event",
     "fitsStar": "star moves",
     "fitsColumns": "columns",
-    "zhOnly": " (Chinese only)",
+    "zhEdition": "Chinese edition",
+    "enEdition": "English edition",
+    "noStylesHere": "No style is available for this language on this platform: the square styles are Chinese only.",
     "noStyles": "not set (any)"
   },
   "publications": {

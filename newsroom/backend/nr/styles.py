@@ -240,6 +240,11 @@ for _st in HOUSE + HOUSE_V2 + SQUARE:
     HOUSE_LANGUAGES[_st["key"][3:]].add(_st["language"])
 
 
+def styles_for(language: str, platform: str) -> list[str]:
+    """The house styles an account can turn on: X styles on X, square styles on a square, in its own language."""
+    return [b for b in (X_STYLES if platform == "x" else SQUARE_STYLES) if language in HOUSE_LANGUAGES[b]]
+
+
 def base_key(key: str | None) -> str | None:
     return key[3:] if key and key[:3] in ("zh_", "en_") else key
 

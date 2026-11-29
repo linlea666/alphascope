@@ -134,3 +134,19 @@ def test_an_account_writes_only_in_its_enabled_styles(sf):
         style = s.execute(text("SELECT style_key FROM article_version WHERE article_id = :a"), {"a": art}).scalar()
     # the reporter's whale alert is off: degen is the specific fit, ahead of the catch-all one-liner
     assert style == "zh_degen"
+
+
+def test_an_account_turns_on_only_styles_for_its_language_and_platform():
+    import pytest
+    from pydantic import ValidationError
+
+    from nr.api.admin import AccountIn
+    base = {"handle": "a", "display_name": "A"}
+    assert AccountIn(**base, language="en").enabled_styles == X_STYLES  # every X style has an English edition
+    assert AccountIn(**base, language="zh", platform="okx_square").enabled_styles == SQUARE_STYLES
+    with pytest.raises(ValidationError, match="square_story"):  # square styles are Chinese only, and not for X
+        AccountIn(**base, language="en", enabled_styles=["whale_alert", "square_story"])
+    with pytest.raises(ValidationError, match="whale_alert"):
+        AccountIn(**base, language="zh", platform="okx_square", enabled_styles=["whale_alert"])
+    with pytest.raises(ValidationError, match="no house style"):
+        AccountIn(**base, language="en", platform="binance_square")

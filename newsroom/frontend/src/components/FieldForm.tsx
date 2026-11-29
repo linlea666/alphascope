@@ -10,13 +10,15 @@ export type Field = {
   name: string;
   label: string;
   type?: "text" | "number" | "checkbox" | "select" | "textarea" | "json" | "list" | "password" | "numbers" | "multi";
-  options?: (string | { value: string; label: string })[];
+  // a multi option with `when` shows (and is sent) only while those selects hold one of the listed values
+  options?: (string | { value: string; label: string; when?: Record<string, string[]> })[];
   value?: unknown;
   required?: boolean;
   placeholder?: string;
   wide?: boolean;
   numeric?: boolean;
   help?: string;  // shown as a "?" the reader can hover, and under the field on small screens
+  empty?: string;  // a multi with no option showing says this
 };
 
 /** A small generic form: collects typed values, sends them through the proxy, shows the result or the error. */
@@ -33,6 +35,10 @@ export function FieldForm({ fields, path, method = "POST", submitLabel, showResu
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState<Record<string, string>>(() =>
+    Object.fromEntries(fields.filter((fd) => fd.type === "select").map((fd) => [fd.name, String(fd.value ?? "")])));
+  const shown = (o: NonNullable<Field["options"]>[number]) => typeof o === "string" || !o.when
+    || Object.entries(o.when).every(([k, vs]) => vs.includes(picked[k]));
   return (
     <form
       // inputs are uncontrolled: when the saved values change (after a save and refresh), remount so they show them
@@ -83,20 +89,22 @@ export function FieldForm({ fields, path, method = "POST", submitLabel, showResu
           {fd.help && <span title={fd.help} className="ml-1 inline-block cursor-help rounded-full border border-border px-1.5 leading-4">?</span>}
           {fd.type === "multi" ? (
             <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-text">
-              {fd.options!.map((o) => {
+              {fd.options!.filter(shown).map((o) => {
                 const { value, label } = typeof o === "string" ? { value: o, label: o } : o;
                 return (
-                  <label key={value} className="flex items-center gap-1">
+                  <label key={`${value}|${label}`} className="flex items-center gap-1">
                     <input type="checkbox" name={fd.name} value={value}
                       defaultChecked={Array.isArray(fd.value) && (fd.value as string[]).includes(value)} />{label}
                   </label>
                 );
               })}
+              {fd.empty && !fd.options!.some(shown) && <span className="text-muted">{fd.empty}</span>}
             </span>
           ) : fd.type === "checkbox" ? (
             <input type="checkbox" name={fd.name} defaultChecked={Boolean(fd.value)} className="ml-2" />
           ) : fd.type === "select" ? (
-            <select name={fd.name} defaultValue={String(fd.value ?? "")} className={input}>
+            <select name={fd.name} defaultValue={String(fd.value ?? "")} className={input}
+              onChange={(e) => setPicked((p) => ({ ...p, [fd.name]: e.target.value }))}>
               {fd.options!.map((o) => typeof o === "string"
                 ? <option key={o} value={o}>{o}</option>
                 : <option key={o.value} value={o.value}>{o.label}</option>)}
