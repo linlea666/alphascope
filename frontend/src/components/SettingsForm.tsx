@@ -85,7 +85,7 @@ export function SettingsForm({ initial }: { initial: AppSettings }) {
           </label>
           <label>
             {t("publicUrl")}
-            <input className={input} value={smtp.public_url} placeholder="http://194.163.135.37:3200" onChange={(e) => setSmtp({ ...smtp, public_url: e.target.value })} />
+            <input className={input} value={smtp.public_url} placeholder="https://a.kolcue.com" onChange={(e) => setSmtp({ ...smtp, public_url: e.target.value })} />
           </label>
         </div>
         <div className="mt-3 flex gap-2">

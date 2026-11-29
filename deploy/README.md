@@ -31,6 +31,10 @@ sudo bash /tmp/alphascope-install.sh            # 默认装到 /opt/alphascope
 结束时会打印网页地址和**登录密码**。可以重复运行，不会删除数据。
 
 > 云服务器安全组只需要放行 TCP 3200，建议只允许自己的 IP 访问。
+>
+> **HTTPS**：两个网站都用域名访问（生产上 AlphaScope 是 `https://a.kolcue.com`，Newsroom 是 `https://k.kolcue.com`）。域名解析到服务器后运行
+> `sudo ./start.sh https <Newsroom 域名> <AlphaScope 域名>`：安装 Caddy、自动申请证书，安全组改为放行 TCP 80 / 443。
+> 确认都能用后运行 `sudo ./start.sh https close-ip`，网页只监听本机，3200 / 3300 就不用再对外放行了。
 
 ## 日常运维
 

@@ -20,7 +20,12 @@ sudo newsroom/start.sh install
 网页默认只监听本机 `localhost:3300`（登录 cookie 不应在明文 HTTP 上跨公网传输）。
 
 - 推荐：本机执行 `ssh -L 3300:localhost:3300 root@服务器IP`，浏览器打开 `http://localhost:3300/zh`。
-- 需要公网访问时：在前面放 Caddy / Nginx 并启用 HTTPS，然后把 `NEWSROOM_WEB_HOST=0.0.0.0`、`NEWSROOM_COOKIE_SECURE=true` 写进 `newsroom.env`，`sudo newsroom/start.sh restart`。
+- 公网访问用 HTTPS（生产上是 `https://k.kolcue.com`，AlphaScope 看板是 `https://a.kolcue.com`）：两个域名先解析到服务器，然后在仓库根目录运行
+  `sudo ./start.sh https k.kolcue.com a.kolcue.com`。脚本会：
+  - 装好 Caddy，写 `/etc/caddy/Caddyfile`，自动申请和续期 Let's Encrypt 证书；
+  - 打开 `NEWSROOM_COOKIE_SECURE=true`，写入 `NEWSROOM_PUBLIC_URL`；
+  - 检查两个 https 地址都能打开。
+  这时旧的 `http://IP:端口` 还能用。浏览器插件都更新到 0.3.0（自动改用新地址）后，运行 `sudo ./start.sh https close-ip`，两个网站就只监听本机，只能从 https 访问；`sudo ./start.sh https status` 查看证书到期时间。
 
 ## 4. 首次配置（网页）
 

@@ -2,7 +2,7 @@
 // picks up where it was: the settings, the post in progress, results not yet reported, and what needs a person.
 export const DEFAULTS = {
   settings: {
-    base: 'http://194.163.135.37:3300', token: '', client: '',
+    base: 'https://k.kolcue.com', token: '', client: '',
     mode: 'dry_run',          // dry_run: fill the composer, never press Post · auto: post
     gapMin: 5, jitterSec: [30, 90], hourlyCap: 4,
     quiet: null,              // {from: 'HH:MM', to: 'HH:MM'} local time, or null

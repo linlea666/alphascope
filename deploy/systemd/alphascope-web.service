@@ -12,8 +12,9 @@ Group=@USER@
 # .runtime/web 是指向当前构建的链接；更新时先构建新版本再切换
 WorkingDirectory=@PROJECT_DIR@/.runtime/web
 EnvironmentFile=@PROJECT_DIR@/data/alphascope.env
-Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0
-ExecStart=/bin/sh -c 'PORT=$ALPHASCOPE_WEB_PORT exec @PROJECT_DIR@/.runtime/node/bin/node server.js'
+Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+# ALPHASCOPE_WEB_HOST=localhost once HTTPS is in front (start.sh https close-ip); 0.0.0.0 until then
+ExecStart=/bin/sh -c 'HOSTNAME=$${ALPHASCOPE_WEB_HOST:-0.0.0.0} PORT=$ALPHASCOPE_WEB_PORT exec @PROJECT_DIR@/.runtime/node/bin/node server.js'
 Restart=always
 RestartSec=5
 TimeoutStopSec=20

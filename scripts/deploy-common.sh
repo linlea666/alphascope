@@ -285,7 +285,7 @@ verify_services() {
     api=$(api_port)
     web=$(web_port)
     for i in $(seq 1 45); do
-        if curl -fsS "http://127.0.0.1:$api/healthz" >/dev/null 2>&1 && web_get "http://127.0.0.1:$web/zh" 2>/dev/null; then
+        if curl -fsS "http://127.0.0.1:$api/healthz" >/dev/null 2>&1 && web_get "http://localhost:$web/zh" 2>/dev/null; then
             say "健康检查通过（API :$api，网页 :$web）"
             return 0
         fi
@@ -299,7 +299,11 @@ print_access() {
     local ip auth
     ip=$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')
     auth=$(env_get ALPHASCOPE_WEB_AUTH)
-    say "网页地址：http://${ip:-服务器IP}:$(web_port)/zh"
+    if [[ -n "$(env_get ALPHASCOPE_DOMAIN)" ]]; then
+        say "网页地址：https://$(env_get ALPHASCOPE_DOMAIN)/zh"
+    else
+        say "网页地址：http://${ip:-服务器IP}:$(web_port)/zh（加 HTTPS：sudo ./start.sh https <Newsroom 域名> <AlphaScope 域名>）"
+    fi
     [[ -n "$auth" ]] && say "登录账号：${auth%%:*}    密码：${auth#*:}"
     warn "请在云服务器安全组里放行 TCP $(web_port)，建议只允许你自己的 IP 访问；API 端口只监听本机，无需放行。"
 }

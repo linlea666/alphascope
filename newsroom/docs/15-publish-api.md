@@ -15,10 +15,10 @@
 所有接口都通过网页的地址访问：
 
 ```
-BASE = http://194.163.135.37:3300
+BASE = https://k.kolcue.com
 ```
 
-例如 `GET ${BASE}/api/feed/ready`。
+例如 `GET ${BASE}/api/feed/ready`。全程 HTTPS，令牌不会明文经过网络或代理节点；旧的 `http://194.163.135.37:3300` 在过渡期还能用，关掉明文访问后就不能用了。
 
 - 网页服务把带令牌的 `/api/feed/*` 请求原样转给后端。
 - 不需要登录 cookie，也不需要 SSH 登录服务器，可以跨域调用。
@@ -252,7 +252,7 @@ Authorization: Bearer nrt_xxxxxxxx
 ## 6. 最小示例（JavaScript）
 
 ```js
-const BASE = "http://194.163.135.37:3300";
+const BASE = "https://k.kolcue.com";
 const H = { Authorization: `Bearer ${TOKEN}` };
 const J = { ...H, "content-type": "application/json" };
 const api = async (path, opts = {}) => {

@@ -798,7 +798,7 @@
     "passwordUnset": "未设置",
     "fromName": "发件人名称",
     "recipients": "默认收件人（逗号分隔）",
-    "publicUrl": "网站地址（邮件里的链接，如 http://194.163.135.37:3200）",
+    "publicUrl": "网站地址（邮件里的链接，如 https://a.kolcue.com）",
     "save": "保存",
     "saved": "已保存",
     "test": "发送测试邮件",

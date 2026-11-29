@@ -1,7 +1,7 @@
 // Wakes the publisher: when the browser starts, every 30 seconds (the shortest alarm a browser allows), and through
 // the long poll in between. The browser may stop this worker whenever it is idle; all state is in storage.
 import { browserName, flushOutbox, heartbeat, listen, resolve, tick } from './engine.js';
-import { Newsroom } from './lib/api.js';
+import { DEFAULT_BASE, Newsroom, OLD_BASES } from './lib/api.js';
 import * as store from './lib/store.js';
 
 if (chrome.sidePanel?.setPanelBehavior) chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -16,7 +16,9 @@ function wake(why) {
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   const s = await store.settings();
-  if (!s.client) await store.set({ settings: { ...s, client: browserName() } });
+  if (!s.client) s.client = browserName();
+  if (OLD_BASES.includes(s.base.replace(/\/+$/, ''))) s.base = DEFAULT_BASE;  // Newsroom moved to HTTPS (0.3.0)
+  await store.set({ settings: s });
   if (reason === 'install') chrome.tabs.create({ url: 'panel.html' });
   wake('installed');
 });

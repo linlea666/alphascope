@@ -798,7 +798,7 @@
     "passwordUnset": "Not set",
     "fromName": "Sender name",
     "recipients": "Default recipients (comma separated)",
-    "publicUrl": "Site URL for email links (e.g. http://194.163.135.37:3200)",
+    "publicUrl": "Site URL for email links (e.g. https://a.kolcue.com)",
     "save": "Save",
     "saved": "Saved",
     "test": "Send test email",

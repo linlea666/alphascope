@@ -1,4 +1,4 @@
-# Reverse proxy with automatic HTTPS. Replace the domain; the API stays private (web calls it internally).
+# 参考写法。生产上用  sudo ./start.sh https <Newsroom 域名> <AlphaScope 域名>  自动生成 /etc/caddy/Caddyfile（scripts/https.sh）。
 alphascope.example.com {
     encode gzip
     reverse_proxy 127.0.0.1:3000

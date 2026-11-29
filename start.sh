@@ -6,6 +6,8 @@ PROJECT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 export PROJECT_DIR
 # shellcheck source=scripts/deploy-common.sh
 source "$PROJECT_DIR/scripts/deploy-common.sh"
+# shellcheck source=scripts/https.sh
+source "$PROJECT_DIR/scripts/https.sh"
 cd "$PROJECT_DIR"
 
 usage() {
@@ -21,6 +23,10 @@ usage() {
   backup            立即备份数据库（data/backups，保留最近 7 份）
   restore <文件>    从 pg_dump -Fc 备份恢复数据库（例如从本地开发机迁移数据）
   password          重置网页登录密码
+  https <Newsroom 域名> <AlphaScope 域名>
+                    用 Caddy 给两个网站加 HTTPS（自动申请证书），例如  https k.kolcue.com a.kolcue.com
+  https close-ip    两个网站只监听本机，只能从 HTTPS 域名访问（插件都换到新地址之后再运行）
+  https status      域名、证书到期时间、网页监听情况
 TXT
 }
 
@@ -72,6 +78,13 @@ case "$cmd" in
         systemctl restart "${SERVICES[@]}"
         verify_services
         say '更新完成，数据和设置都已保留'
+        ;;
+    https)
+        case "${2:-}" in
+            close-ip) close_ip ;;
+            status) https_status ;;
+            *) setup_https "${2:-}" "${3:-}" ;;
+        esac
         ;;
     start|restart)
         [[ -f /etc/systemd/system/alphascope-api.service ]] || fail '尚未安装，请先运行 install.sh'

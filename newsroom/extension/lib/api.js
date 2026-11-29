@@ -1,6 +1,8 @@
 // The Newsroom publish API (newsroom/docs/15-publish-api.md). Never throws on an HTTP status; throws only when the
 // server could not be reached, so a caller can tell "refused" from "unknown".
-export const DEFAULT_BASE = 'http://194.163.135.37:3300';
+export const DEFAULT_BASE = 'https://k.kolcue.com';
+// where Newsroom was before it had HTTPS: a saved address still pointing here moves to DEFAULT_BASE
+export const OLD_BASES = ['http://194.163.135.37:3300'];
 
 export class Newsroom {
   constructor(base, token) {
