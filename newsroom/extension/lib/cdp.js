@@ -162,7 +162,7 @@ export class Tab {
       const req = this.pending.get(p.requestId);
       this.pending.delete(p.requestId);
       this.send('Network.getResponseBody', { requestId: p.requestId })
-        .then((b) => this.created.push({ ...req, ...parseCreated(b.base64Encoded ? atob(b.body) : b.body) }))
+        .then((b) => this.created.push({ ...req, via: '返回后补读', ...parseCreated(b.base64Encoded ? atob(b.body) : b.body) }))
         .catch((e) => this.created.push({ ...req, error: '读不到 X 的返回：' + e.message, unknown: true }));
     } else if (method === 'Network.loadingFailed' && this.pending.has(p.requestId)) {
       const req = this.pending.get(p.requestId);
@@ -180,7 +180,7 @@ export class Tab {
         const b = await this.send('Fetch.getResponseBody', { requestId: p.requestId }).catch(() => null);
         if (b) {
           if (p.networkId) { this.caught.add(p.networkId); this.pending.delete(p.networkId); }
-          this.created.push({ reply, ...parseCreated(b.base64Encoded ? atob(b.body) : b.body) });
+          this.created.push({ reply, via: '返回到达前截获', ...parseCreated(b.base64Encoded ? atob(b.body) : b.body) });
         }
       }
     } finally {

@@ -3,6 +3,7 @@ fetch its card, report the result and send back how the post did. Every publicat
 channel; an expired or killed post is never handed out."""
 
 import hashlib
+import json
 import secrets
 import time
 from datetime import datetime, timedelta
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from nr import audit
 from nr.api.common import now, one, rows
-from nr.auth.deps import require_roles
+from nr.auth.deps import active_user, check_account, require_roles
 from nr.auth.sessions import CurrentUser
 from nr.db import get_session
 from nr.desk import examples
@@ -226,6 +227,52 @@ def result(article_id: int, body: ResultIn, authorization: str | None = Header(N
                 {"p": pid})
     s.commit()
     return {"ok": True, "publication_id": pid, **check}
+
+
+class TraceStep(BaseModel):
+    t: int = Field(ge=0)  # milliseconds since the post was started
+    s: str = Field(max_length=200)
+    d: str | None = Field(None, max_length=2000)
+
+
+class TraceIn(BaseModel):
+    outcome: str = Field(max_length=40)
+    client: str | None = Field(None, max_length=40)
+    version: str | None = Field(None, max_length=20)
+    ui: str | None = Field(None, max_length=20)
+    started_at: datetime | None = None
+    meta: dict = Field(default_factory=dict)
+    steps: list[TraceStep] = Field(default_factory=list, max_length=300)
+
+
+@router.post("/feed/{article_id}/trace")
+def trace(article_id: int, body: TraceIn, authorization: str | None = Header(None), s: Session = Depends(get_session)):
+    """A robot's log of one post, step by step: what it found on X's page, by which rule, what X answered."""
+    t = token_of(s, authorization)
+    a = one(s, "SELECT account_id FROM article WHERE id = :a", {"a": article_id})
+    if a is None:
+        raise HTTPException(404, "article not found")
+    scoped(t, a["account_id"])
+    tid = s.execute(text("""
+        INSERT INTO publish_trace (article_id, api_token_id, outcome, client, version, ui, started_at, meta, steps)
+        VALUES (:a, :t, :o, :c, :v, :u, :st, CAST(:m AS jsonb), CAST(:s AS jsonb)) RETURNING id"""),
+        {"a": article_id, "t": t["id"], "o": body.outcome, "c": body.client, "v": body.version, "u": body.ui,
+         "st": body.started_at, "m": json.dumps(body.meta, ensure_ascii=False)[:4000] if body.meta else "{}",
+         "s": json.dumps([x.model_dump(exclude_none=True) for x in body.steps], ensure_ascii=False)}).scalar_one()
+    s.commit()
+    return {"ok": True, "id": tid}
+
+
+@router.get("/articles/{article_id}/traces")
+def article_traces(article_id: int, s: Session = Depends(get_session), user: CurrentUser = Depends(active_user)):
+    """The robots' logs for one post, newest first (what each try did on X)."""
+    a = one(s, "SELECT account_id FROM article WHERE id = :a", {"a": article_id})
+    if a is None:
+        raise HTTPException(404, "article not found")
+    check_account(s, user, a["account_id"], "draft")
+    return rows(s, """SELECT p.id, p.outcome, p.client, p.version, p.ui, p.started_at, p.created_at, p.meta, p.steps,
+                             k.name AS token FROM publish_trace p LEFT JOIN api_token k ON k.id = p.api_token_id
+                      WHERE p.article_id = :a ORDER BY p.created_at DESC LIMIT 20""", {"a": article_id})
 
 
 @router.get("/feed/assets/{asset_id}")

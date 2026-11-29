@@ -117,3 +117,26 @@ test('a post that went out from here is never taken again, even while Newsroom s
   reset({ me: 'PerpSleuth', history: [{ kind: 'published', article_id: 6 }] });
   assert.equal((await E.choose([post(6)], S, now)).state, 'waiting');
 });
+
+test('every post keeps a log of its steps, and the log goes to Newsroom when the post is done', async () => {
+  const T = await import('../lib/trace.js');
+  reset();
+  const at = await T.begin(5, { mode: '演练' });
+  T.step('领取', '成功');
+  T.step('核对正文：不一致', '第 1 条\n稿件：a\n框里：b');
+  const tr = await T.end('not_posted');
+  assert.equal(tr.steps.length, 2);
+  assert.equal(mem.traces[0].article_id, 5);
+  assert.equal(mem.traces[0].outcome, 'not_posted');
+  assert.match(T.asText(tr), /核对正文：不一致：第 1 条/);
+  assert.equal(await T.end('x'), null);  // nothing being logged: nothing to end
+  // a worker the browser stopped picks its post's log up again, and the log is sent with how it ended
+  reset({ job: { article_id: 7, phase: 'composing', post: post(7), tabId: 3, traceAt: at }, paused: { reason: 'stop here' },
+    traces: [{ article_id: 7, at, steps: [{ t: 0, s: '领取' }] }] });
+  routes['7/result'] = [200, { ok: true, requeued: true }];
+  routes['7/trace'] = [200, { ok: true }];
+  await E.tick();
+  const sent = calls.find((c) => c[1] === '7/trace')[2];
+  assert.equal(sent.outcome, 'interrupted_before_post');
+  assert.deepEqual(sent.steps.map((x) => x.s), ['领取', '插件被浏览器中断后恢复']);
+});

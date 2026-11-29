@@ -42,3 +42,5 @@ a { color: var(--accent); }
 .tips li { margin: 6px 0; }
 code { background: var(--panel); padding: 0 4px; border-radius: 4px; }
 #msg { color: var(--warn); min-height: 1.5em; }
+pre.trace { white-space: pre-wrap; word-break: break-all; font-size: 11px; line-height: 1.5; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-height: 360px; overflow: auto; }

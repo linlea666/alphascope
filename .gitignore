@@ -14,3 +14,6 @@ frontend/out/
 newsroom/.runtime/
 newsroom/frontend/.next/
 newsroom/.venv/
+
+# each browser's own copy of the publisher extension (newsroom/extension/stage.sh)
+newsroom/extension-stable/

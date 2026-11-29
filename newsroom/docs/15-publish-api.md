@@ -227,6 +227,20 @@ Authorization: Bearer nrt_xxxxxxxx
   - `others_ready`：这个令牌**不能发**的账号各有几篇可发（由另一个插件发）。插件据此显示「另外 @alphascope_cn 有 2 篇可发，由另一个浏览器发」，不会显得卡住。令牌不限账号时是空列表。
 - 「发布中心」的机器人一行也会给每个令牌算出它的账号有几篇可发；插件不在线又有稿件在等时，标红「有 N 篇等它发，插件不在线」。
 
+### 3.8 发布过程
+
+`POST /api/feed/{article_id}/trace`：插件处理完一篇（发出、没发出、演练、不确定）后，把这篇的每一步发上来，方便排查。
+
+```json
+{"outcome": "published_with_gaps", "client": "edge", "version": "0.4.0", "ui": "redesigned",
+ "started_at": "2026-11-29T15:20:00Z", "meta": {"mode": "全自动", "account": "alphascope_cn"},
+ "steps": [{"t": 0, "s": "领取", "d": "成功"}, {"t": 5200, "s": "找到发帖框", "d": "编辑框 #0（textarea）"}]}
+```
+
+- `t`：从开始处理这篇算起的毫秒数；`s`：哪一步（最长 200 字）；`d`：细节（最长 2000 字，例如按哪条规则找到的元素、对不上的文字、报错和页面结构快照）。
+- `outcome`：`published`、`published_with_gaps`（主帖发了，串推或评论有遗漏）、`published_found_on_profile`、`dry_run`、`not_posted`、`uncertain`、`claim_refused`、`x_refused` 等。
+- 存在 `publish_trace` 表（迁移 0020）；编辑可以用 `GET /api/articles/{article_id}/traces` 看最近 20 次。记录只用于排查，不影响发布。
+
 ## 4. 错误和处理
 
 错误返回的格式是 `{"detail": "..."}`。

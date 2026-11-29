@@ -7,6 +7,7 @@
 import { Newsroom } from './lib/api.js';
 import { StepError, Tab } from './lib/cdp.js';
 import * as store from './lib/store.js';
+import * as trace from './lib/trace.js';
 import * as X from './lib/xdriver.js';
 import { norm, tooLong } from './lib/xtext.js';
 
@@ -94,30 +95,50 @@ export async function choose(posts, s, now = Date.now()) {
 
 async function publish(nr, s, ready) {
   const id = ready.article_id;
+  const traceAt = await trace.begin(id, { mode: s.mode === 'auto' ? '全自动' : '演练', client: browserName(), version: VERSION,
+    account: ready.account.handle });
   let c;
-  try { c = await nr.call(`${id}/claim`, { method: 'POST' }); } catch { return status('error', '领取时连不上 Newsroom'); }
-  if (!c.ok) return refusedClaim(c, ready);
+  try { c = await nr.call(`${id}/claim`, { method: 'POST' }); } catch {
+    trace.step('领取', '连不上 Newsroom');
+    await finish(nr, 'claim_unreachable');
+    return status('error', '领取时连不上 Newsroom');
+  }
+  trace.step('领取', c.ok ? '成功' : `${c.status} ${c.detail}`);
+  if (!c.ok) {
+    await finish(nr, 'claim_refused');
+    return refusedClaim(c, ready);
+  }
   const post = c.body.post;
+  trace.step('稿件', `${post.posts.length} 条，配图 ${post.image_url ? '有' : '无'}，评论 ${post.reply ? '有' : '无'}；`
+    + `第 1 条：${post.posts[0].slice(0, 120)}`);
   const long = tooLong(post.posts, post.account.long_posts);
   if (long) {
+    trace.step('超出 X 字数', `第 ${long.index + 1} 条 ${long.length}/${long.limit}`);
+    await finish(nr, 'too_long');
     await release(nr, id, `too long for X: part ${long.index + 1} weighs ${long.length}/${long.limit}`);
     await skipFor(id, 6 * HOUR, `第 ${long.index + 1} 条超出 X 字数（${long.length}/${long.limit}）`);
     return notify('稿件超出 X 字数', `#${id} 第 ${long.index + 1} 条 ${long.length}/${long.limit}，已退回 Newsroom`);
   }
   let image = null;
   if (post.image_url) {
-    try { image = await nr.image(post.image_url); } catch (e) {
+    try {
+      image = await nr.image(post.image_url);
+      trace.step('下载配图', `${Math.round(image.length * 0.75 / 1024)} KB`);
+    } catch (e) {
+      trace.step('下载配图失败', e.message);
+      await finish(nr, 'card_failed');
       await release(nr, id, 'card download failed');
       await skipFor(id, 15 * MIN, e.message);
       return status('error', `#${id} ${e.message}，15 分钟后再试`);
     }
   }
-  let job = { article_id: id, post, phase: 'composing', mode: s.mode, at: Date.now() };
+  let job = { article_id: id, post, phase: 'composing', mode: s.mode, at: Date.now(), traceAt };
   await store.set({ job });
   await status('posting', `#${id} 填写中`);
   let tab = null;
   try {
     tab = await openTab(s);
+    trace.step('打开 X 标签页', s.foreground ? '前台窗口' : '后台标签页');
     job = { ...job, tabId: tab.id };
     await store.set({ job });
     await X.openComposer(tab);
@@ -132,15 +153,21 @@ async function publish(nr, s, ready) {
     await X.compose(tab, post.posts, image, `AlphaScope-${id}.png`);
     const typed = await X.readBack(tab, post.posts.length);
     const off = typed.findIndex((t, i) => norm(t) !== norm(post.posts[i]));
-    if (off >= 0) throw new Stop(`发帖框第 ${off + 1} 条的文字和稿件对不上（输入出错）`);
+    if (off >= 0) {
+      trace.step('核对正文：不一致', `第 ${off + 1} 条\n稿件：${post.posts[off]}\n框里：${typed[off]}`);
+      throw new Stop(`发帖框第 ${off + 1} 条的文字和稿件对不上（输入出错）`);
+    }
+    trace.step('核对正文：一致');
 
     if (s.mode !== 'auto') return await dryRunDone(nr, tab, job);
 
     // the last word is Newsroom's: claiming again checks the post and the account once more, just before posting
     const again = await nr.call(`${id}/claim`, { method: 'POST' });
+    trace.step('发布前再次领取（最后检查）', again.ok ? '通过' : `${again.status} ${again.detail}`);
     if (!again.ok) {
       await closeTab(tab);
       await store.set({ job: null });
+      await finish(nr, 'claim_refused');
       return refusedClaim(again, post);
     }
     job = { ...job, phase: 'pressed', pressedAt: Date.now() };
@@ -156,6 +183,8 @@ async function publish(nr, s, ready) {
 /** Post was pressed: read X's answers and report. Nothing here ever presses Post again. */
 async function afterPress(nr, s, job, tab) {
   const first = await tab.created_(0, POST_TIMEOUT);
+  trace.step('X 的发帖返回', !first ? '一分钟内没有回应' : first.id ? `帖子编号 ${first.id}（${first.via}）`
+    : first.error || JSON.stringify(first));
   if (!first || first.unknown) return uncertain(nr, job, tab, first ? first.error : 'X 一分钟内没有回应');
   if (first.duplicate) return uncertain(nr, job, tab, 'X 说这条内容之前发过');
   if (!first.id) {  // X refused: nothing went out
@@ -164,6 +193,7 @@ async function afterPress(nr, s, job, tab) {
     await store.set({ job: null });
     await pause(`X 拒绝了发帖：${first.error}`);
     await store.log({ kind: 'refused', article_id: job.article_id, note: first.error });
+    await finish(nr, 'x_refused');
     return notify('X 拒绝了发帖，已暂停', first.error);
   }
   const url = `https://x.com/${first.handle || job.me}/status/${first.id}`;
@@ -174,6 +204,7 @@ async function afterPress(nr, s, job, tab) {
   const notes = [];
   for (let i = 1; i < job.post.posts.length; i++) {
     const part = await tab.created_(i, 30e3);
+    trace.step(`串推第 ${i} 条`, part?.id ? `帖子编号 ${part.id}` : part?.error || '没有回应');
     if (!part?.id) notes.push(`串推第 ${i} 条可能没发出（${part?.error || '没有回应'}）`);
   }
   if (job.post.reply) {
@@ -184,13 +215,16 @@ async function afterPress(nr, s, job, tab) {
       if (norm(typed) !== norm(job.post.reply)) throw new Error('评论框文字和稿件对不上');
       await X.pressPost(tab);
       const r = await tab.created_(n, 30e3);
+      trace.step('评论的发帖返回', r?.id ? `帖子编号 ${r.id}（${r.via}）` : r?.error || '没有回应');
       if (!r?.id) notes.push(`评论可能没发出（${r?.error || '没有回应'}）`);
     } catch (e) {
+      trace.step('评论没发出', e.message);
       notes.push('评论没发出：' + e.message);
     }
   }
   await closeTab(tab);
   await store.set({ job: null, fails: 0 });
+  await finish(nr, notes.length ? 'published_with_gaps' : 'published', { url, ui: tab.ui });
   if (notes.length) {
     await store.alert({ kind: 'note', article_id: job.article_id, text: notes.join('；'), url });
     await notify(`#${job.article_id} 主帖已发，但有遗漏`, notes.join('；'));
@@ -200,6 +234,8 @@ async function afterPress(nr, s, job, tab) {
 
 async function dryRunDone(nr, tab, job) {
   await tab.detach();  // the filled composer stays open for a look
+  trace.step('演练：填好未发布');
+  await finish(nr, 'dry_run', { ui: tab.ui });
   await release(nr, job.article_id, 'dry run: filled in, not posted');
   await store.set({ job: null, fails: 0 });
   await skipFor(job.article_id, 30 * MIN, '演练过');
@@ -210,6 +246,8 @@ async function dryRunDone(nr, tab, job) {
 
 /** Before Post was pressed: nothing went out, so the post goes back to Newsroom. */
 async function notPosted(nr, job, tab, e) {
+  trace.step('没发出，退回 Newsroom', e.message);
+  await finish(nr, 'not_posted', { ui: tab?.ui });
   await closeTab(tab);
   await release(nr, job.article_id, e.message);
   await store.set({ job: null });
@@ -231,6 +269,7 @@ async function notPosted(nr, job, tab, e) {
 
 /** Post was pressed but we do not know what happened. Look on the account's page; never post again. */
 async function uncertain(nr, job, tab, why) {
+  trace.step('不确定是否发出，去账号主页核对', why);
   let url = null;
   try {
     if (!tab || tab.detached) tab = await openTab(await store.settings());
@@ -244,11 +283,13 @@ async function uncertain(nr, job, tab, why) {
   await closeTab(tab);
   if (url) {
     await posted(nr, job, url, job.pressedAt, '在账号主页核对到已发出');
+    await finish(nr, 'published_found_on_profile', { url, ui: tab?.ui });
     await store.set({ job: null });
     await store.alert({ kind: 'note', article_id: job.article_id, url,
       text: `发布过程有异常（${why}），已在主页找到这条并回传；串推和评论请人工看一眼` });
     return status('idle', `#${job.article_id} 已核对发出`);
   }
+  await finish(nr, 'uncertain', { ui: tab?.ui });
   await store.alert({ kind: 'uncertain', article_id: job.article_id, text: why, preview: job.post.posts[0].slice(0, 120),
     me: job.me, handles: allowed(job.post) });
   await store.set({ job: null });
@@ -258,6 +299,9 @@ async function uncertain(nr, job, tab, why) {
 
 /** The browser stopped us mid-post: pick up safely. */
 async function resume(nr, s, job) {
+  await trace.begin(job.article_id, {}, job.traceAt);
+  trace.step('插件被浏览器中断后恢复', `当时在：${job.phase}`);
+  if (job.phase !== 'pressed') await finish(nr, job.phase === 'composing' ? 'interrupted_before_post' : 'interrupted_after_post');
   if (job.tabId) await chrome.debugger.detach({ tabId: job.tabId }).catch(() => {});
   if (job.phase === 'composing') {
     if (job.tabId) await chrome.tabs.remove(job.tabId).catch(() => {});
@@ -293,6 +337,7 @@ async function posted(nr, job, url, pressedAt, note = '') {
     times: [...(pace[h]?.times || []).filter((t) => now - t < HOUR), now] };
   await store.set({ pace });
   await store.log({ kind: 'published', article_id: job.article_id, url, note });
+  trace.step('主帖已发出，回传 Newsroom', url);
   await flushOutbox(nr);
 }
 
@@ -326,11 +371,14 @@ async function flush(nr, force) {
     let r;
     try { r = await nr.call(`${item.article_id}/result`, { method: 'POST', body: item.result }); }
     catch { keep.push({ ...item, tries: item.tries + 1, last: Date.now(), error: '网络错误' }); continue; }
+    const mine = trace.active()?.article_id === item.article_id && item.result.ok;
     if (r.ok) {
+      if (mine) trace.step('Newsroom 已登记', `发布记录 ${r.body.publication_id}，检查 ${r.body.guard || ''}`);
       if (item.result.ok) await markHistory(item.article_id, { publication_id: r.body.publication_id });
       continue;
     }
     const d = r.detail;
+    if (mine) trace.step('Newsroom 没登记', `${r.status} ${d}`);
     if (!item.result.ok) continue;  // a hand-back nobody can take any more: nothing to do
     if (r.status === 409 && /article is published/.test(d)) continue;  // recorded already (by hand, say)
     if (r.status === 404 || r.status === 409) {  // facts changed, guard failed: a person decides
@@ -432,7 +480,7 @@ export async function heartbeat() {
 }
 
 export function browserName() {
-  return (navigator.userAgentData?.brands || []).some((b) => /edge/i.test(b.brand)) ? 'edge' : 'chrome';
+  return (globalThis.navigator?.userAgentData?.brands || []).some((b) => /edge/i.test(b.brand)) ? 'edge' : 'chrome';
 }
 
 async function notify(title, message) {
@@ -507,4 +555,12 @@ export async function rereport(nr, alertId) {
   await store.set({ alerts: alerts.filter((x) => x.id !== alertId) });
   await enqueue({ article_id: a.article_id, result, tries: 0, last: 0 });
   await flushOutbox(nr, true);
+}
+
+/** Ends the post's log and sends it to Newsroom (best effort: a log never holds up a post). */
+async function finish(nr, outcome, extra = {}) {
+  const tr = await trace.end(outcome, extra);
+  if (!tr) return;
+  await nr.call(`${tr.article_id}/trace`, { method: 'POST', body: { outcome, client: browserName(), version: VERSION,
+    ui: extra.ui || null, started_at: new Date(tr.at).toISOString(), meta: tr.meta || {}, steps: tr.steps } }).catch(() => {});
 }

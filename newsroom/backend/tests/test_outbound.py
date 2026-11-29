@@ -231,3 +231,22 @@ def test_a_post_a_robot_took_is_recorded_even_if_its_text_no_longer_holds(client
     assert r.json()["guard"] == "fail"  # recorded, with what the check says now
     with sf() as s:
         assert s.execute(text("SELECT status FROM article WHERE id = :a"), {"a": art}).scalar() == "published"
+
+
+def test_a_robot_sends_its_log_of_a_post_and_editors_can_read_it(client, sf):
+    nr, art = ready(sf)
+    h = login(client, "chief")
+    bot = {"Authorization": "Bearer " + client.post("/api/api-tokens", json={"name": "edge"}, headers=h).json()["token"]}
+    steps = [{"t": 0, "s": "领取", "d": "成功"}, {"t": 5200, "s": "找到发帖框", "d": "编辑框 #0（textarea）"},
+             {"t": 9100, "s": "评论没发出", "d": "等待超时" + "x" * 1990}]
+    r = client.post(f"/api/feed/{art}/trace", json={"outcome": "published_with_gaps", "client": "edge", "version": "0.4.0",
+                                                    "ui": "redesigned", "meta": {"mode": "全自动"}, "steps": steps}, headers=bot)
+    assert r.status_code == 200, r.text
+    got = client.get(f"/api/articles/{art}/traces", headers=h).json()
+    assert got[0]["outcome"] == "published_with_gaps" and got[0]["ui"] == "redesigned" and got[0]["token"] == "edge"
+    assert [x["s"] for x in got[0]["steps"]] == ["领取", "找到发帖框", "评论没发出"]
+    too_long = [{"t": 0, "s": "x" * 201}]
+    assert client.post(f"/api/feed/{art}/trace", json={"outcome": "x", "steps": too_long}, headers=bot).status_code == 422
+    scoped = client.post("/api/api-tokens", json={"name": "en only", "account_ids": [nr["en"]]}, headers=h).json()["token"]
+    assert client.post(f"/api/feed/{art}/trace", json={"outcome": "x"},
+                       headers={"Authorization": f"Bearer {scoped}"}).status_code == 403

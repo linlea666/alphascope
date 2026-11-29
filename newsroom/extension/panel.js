@@ -1,9 +1,14 @@
 // The side panel: what the publisher is doing, what needs a person, and its settings. All work happens in the
 // worker; this only shows storage and sends commands.
 import * as store from './lib/store.js';
+import { asText } from './lib/trace.js';
 
 const $ = (id) => document.getElementById(id);
 const STATES = { idle: '空闲', waiting: '等稿中', cooldown: '间隔等待', posting: '正在发布', paused: '已暂停', error: '出错' };
+const OUTCOMES = { published: '已发布', published_with_gaps: '已发布（有遗漏）', published_found_on_profile: '主页核对到已发出',
+  dry_run: '演练', not_posted: '没发出', uncertain: '不确定是否发出', claim_refused: '领取被拒', claim_unreachable: '连不上 Newsroom',
+  too_long: '超出字数', card_failed: '配图下载失败', x_refused: 'X 拒绝发帖', interrupted_before_post: '中断（未发出）',
+  interrupted_after_post: '中断（已发出）' };
 const KINDS = { published: '已发布', failed: '没发出', refused: 'X 拒绝', skipped: '跳过', dry_run: '演练' };
 const time = (ms) => new Date(ms).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -37,7 +42,7 @@ function act(btn, fn) {
 
 async function render() {
   const d = await store.get('state', 'paused', 'job', 'outbox', 'alerts', 'history', 'me', 'readyCount', 'accounts', 'tokenName',
-    'othersReady');
+    'othersReady', 'traces');
   const s = await store.settings();
   const st = d.paused ? 'paused' : d.state.state;
   $('state').textContent = STATES[st] || st;
@@ -112,6 +117,24 @@ async function render() {
     if (h.url) { li.append(' · '); link(li, h.url, '帖子'); }
     if (h.publication_id) el(li, 'span', ` · 已登记 #${h.publication_id}`, 'muted');
     if (h.note) el(li, 'span', ` · ${h.note}`, 'muted');
+  }
+
+  const tr = $('traces');
+  const open = new Set([...tr.querySelectorAll('details[open]')].map((x) => x.dataset.key));  // keep what is unfolded
+  tr.replaceChildren();
+  if (!d.traces.length) el(tr, 'p', '还没有记录', 'muted');
+  for (const t of d.traces.slice(0, 15)) {
+    const box = el(tr, 'details');
+    box.dataset.key = `${t.article_id}-${t.at}`;
+    box.open = open.has(box.dataset.key);
+    const last = t.steps[t.steps.length - 1];
+    el(box, 'summary', `${time(t.at)} · #${t.article_id} · ${OUTCOMES[t.outcome] || t.outcome || '进行中'}`
+      + (t.ui ? ` · ${t.ui === 'classic' ? '旧版页面' : '新版页面'}` : '') + (last && !t.outcome ? ` · ${last.s}` : ''));
+    el(box, 'pre', asText(t), 'trace');
+    act(el(box, 'button', '复制这次的过程', 'quiet'), async () => {
+      await navigator.clipboard.writeText(asText(t));
+      note(`已复制 #${t.article_id} 的发布过程`);
+    });
   }
 
   if (document.activeElement?.closest('#settings')) return;  // do not overwrite what is being typed
