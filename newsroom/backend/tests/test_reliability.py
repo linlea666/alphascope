@@ -133,6 +133,11 @@ def test_a_draft_the_fact_check_stops_gets_two_fixes_then_waits_for_a_person(sf)
     with sf() as s:
         assert s.execute(text(count)).scalar() == 2  # no third
         assert s.execute(text("SELECT count(*) FROM job WHERE kind = 'draft_review'")).scalar() == 0
+    rewrite = draft_output("zh", "一个已验证趋势风格的地址持有约9000万美元 BTC 多单，杠杆20倍。",
+                           ["position.notional_usd", "position.leverage"])
+    generate_draft(sf, aid, NOW, transport=FakeProvider(rewrite))  # a rewrite from the facts: its own two goes
+    with sf() as s:
+        assert s.execute(text(count)).scalar() == 3
 
 
 def test_failures_before_a_passing_test_no_longer_flag_the_model(sf):

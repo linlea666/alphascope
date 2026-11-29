@@ -45,6 +45,21 @@ CONTRAST_PREFIXES = ("contrast.", "radar.", "book.", "crowd.", "trader.alltime_p
 CONTRAST_CONSTRAINTS = {"CROWD_SAMPLE", "HEDGE_POSSIBLE", "ARCHIVE_PARTIAL", "RADAR_SINCE", "LEADERBOARD_PNL"}
 
 
+# our data is a sample of wallets, a fact for the writer and the guard, not for the reader: the writer gets the rule
+# without the wallet count, worded so that no post grows a disclaimer from it (the guard stops one: SAMPLE_NOTE)
+SCOPE_NOTE = {"OBSERVED_SAMPLE": "These are the wallets we track, not the whole exchange: never call a figure the whole "
+                                 "market. For you, not the reader - a post carries no note or disclaimer about it.",
+              "CROWD_SAMPLE": "Crowd figures are a snapshot of the wallets we track whose positions were fresh then: "
+                              "never call them the market. A post carries no note about it, and no wallet count."}
+
+
+def for_writer(packet: dict) -> dict:
+    p = packet_for_model(packet)
+    p["facts"] = [f for f in p["facts"] if f["id"] != "crowd.sample_traders"]
+    p["constraints"] = [{**c, "text": SCOPE_NOTE[c["code"]]} if c["code"] in SCOPE_NOTE else c for c in p["constraints"]]
+    return p
+
+
 def char_budget(rule: dict | None, language: str, long_ok: bool) -> int:
     """The body's length in plain characters, which a model can count (X weighs CJK double; keep a margin)."""
     if not rule or long_ok or not rule["weighted"]:
@@ -205,7 +220,7 @@ def generate_draft(sf: sessionmaker, assignment_id: int, now: datetime, job_id: 
                                 "characters (cut a number or a line)")
         return errs
 
-    data = {"fact_packet": packet_for_model(packet),
+    data = {"fact_packet": for_writer(packet),
             "account": {"handle": a["handle"], "language": a["language"], "positioning": a["positioning"],
                         "audience": a["audience_profile"], "long_posts_allowed": a["long_post_allowed"],
                         "platform": a["platform"], "platform_rule": platform_rule,
@@ -271,10 +286,13 @@ def generate_draft(sf: sessionmaker, assignment_id: int, now: datetime, job_id: 
                   {"i": assignment_id})
         if review and v["made_current"] and v["guard_status"] != "fail":  # the desk reviewer reads it next
             enqueue(s, "draft_review", {"version_id": v["id"]}, dedupe_key=f"review:{v['id']}", priority=50, now=now)
-        elif review and v["made_current"] and s.execute(text(
-                "SELECT count(*) FROM article_version WHERE article_id = :a AND agent_key = 'fact_checker'"),
-                {"a": a["article_id"]}).scalar() < int(settings_store.get(s, "review").get("fix_attempts", 2)):
-            # the fact check stopped it: the fact checker gets a few goes at the findings before a person is needed
+        elif review and v["made_current"] and s.execute(text("""
+                SELECT count(*) FROM article_version WHERE article_id = :a AND agent_key = 'fact_checker'
+                  AND id > coalesce((SELECT max(id) FROM article_version WHERE article_id = :a
+                                       AND coalesce(agent_key, '') <> 'fact_checker' AND id <= :v), 0)"""),
+                {"a": a["article_id"], "v": v["id"]}).scalar() < int(settings_store.get(s, "review").get("fix_attempts", 2)):
+            # the fact check stopped it: the fact checker gets a few goes at the findings of each new draft (a rewrite
+            # starts the count again) before a person is needed
             enqueue(s, "draft_generate", {"assignment_id": assignment_id, "mode": "fix"},
                     dedupe_key=f"fix:{v['id']}", priority=45, now=now)
         s.commit()

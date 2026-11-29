@@ -17,7 +17,7 @@ from tests.pipeline import pipeline
 from tests.test_api import client, login  # noqa: F401  (fixture)
 from tests.test_contrast import crowd
 
-ZH = "样本中40个地址持有BTC多单，这笔3000万美元多单杠杆20倍。"
+ZH = "同向40个地址持有BTC多单，这笔3000万美元多单杠杆20倍。"
 
 
 class Reporter:

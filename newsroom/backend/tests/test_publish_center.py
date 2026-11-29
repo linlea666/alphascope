@@ -446,6 +446,18 @@ def test_a_post_whose_own_figure_moved_goes_to_a_person_with_the_reason(sf):
     assert status == "stale" and "3000万" in why
 
 
+def test_a_positions_value_moving_with_the_price_alone_keeps_the_post(sf):
+    """Same size and leverage, the price moved: its value, margin and liquidation price are the market's (#172)."""
+    from nr.articles.stale import on_new_packet
+    nr, eid, art = drafted(sf)
+    with sf() as s:
+        pub.quick_approve(s, art, nr["chief"])
+        old, new = _new_packet(s, eid, {"position.notional_usd": "33500000", "position.implied_margin_usd": "1675000"})
+        on_new_packet(s, eid, old, new, ["position.notional_usd"])
+        s.commit()
+        assert s.execute(text("SELECT status FROM article WHERE id = :a"), {"a": art}).scalar() == "approved"
+
+
 def test_a_market_snapshot_older_than_the_window_no_longer_stands(sf):
     from nr.articles.stale import on_new_packet
     nr, eid, art = drafted(sf)

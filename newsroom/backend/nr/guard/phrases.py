@@ -39,6 +39,13 @@ NEGATED = re.compile(r"(?:不是|并非|而非|不代表|不等于|非|不能代
 IDENTITY = re.compile(r"(疑似|可能|或为|据传|应该是|大概率是|就是)\S{0,10}(机构|基金|交易所|做市商|内幕|项目方|团队)|内幕|知情人|"
                       r"\binsiders?\b|\binside information\b|\b(?:is|was) (?:likely|probably|reportedly) (?:a|an|the) "
                       r"(?:fund|institution|exchange|market maker)\b|\bbelongs to\b|\bowned by\b|\bcontrolled by\b", re.I)
+# a post about one trader carries no note on our data (2026-11-29, the user: stiff, reads like a machine): no count of
+# the wallets we track, no "sample" or "not the whole market" line. A short scope ("监测范围内第9大", "we're tracking")
+# is fine, and so is a count of traders on one side ("同向多头1528个", a crowd fact)
+SAMPLE_NOTE = re.compile(r"(?:追踪|监测|观测|盯)(?:着|到)?的?\s*(?:约|近|超过?|逾)?\s*\d[\d,.]*\s*万?\s*多?个|样本|"
+                         r"(?:不|并不|不能|无法)代表(?:整个|全)(?:市场|交易所|网)|(?:不是|并非|而非)(?:整个|全)(?:市场|交易所|网)|"
+                         r"\d[\d,.]*\s*[kK]?\s+(?:active\s+)?wallets\s+(?:that\s+)?we\s+(?:track|monitor|watch|follow)|"
+                         r"\bsample\b|\bnot\s+(?:the\s+)?(?:whole|entire)\s+(?:market|exchange)\b", re.I)
 # "高1.2倍" reads as 2.2 times in Chinese; a ratio fact of 1.2 means "是…的1.2倍"
 RATIO_AS_INCREASE = re.compile(r"(?:高出|多出|大出|增加|增长|上涨|翻|高|多|大)了?\s*\d+(?:\.\d+)?\s*倍")
 ADVICE = re.compile(r"稳赚|必涨|必跌|包赚|建议(?:买入|卖出|做多|做空|跟单|抄底)|赶紧(?:买|跟)|无脑|\bguaranteed\b|\bcan'?t lose\b|"
@@ -150,6 +157,10 @@ def check(text: str, packet: dict, forbidden: list[str]) -> list[Finding]:
             for m in rx.finditer(sent):
                 if money and not (_near(money, margin_v) and ESTIMATE.search(sent)):
                     flag("NOTIONAL_AS_MARGIN", start, m, "notional is not margin; margin may only be cited as the estimate")
+        if not str(packet["event"].get("class", "")).startswith("column:"):  # research columns may discuss samples
+            for m in SAMPLE_NOTE.finditer(sent):
+                flag("SAMPLE_NOTE", start, m, "no note on our data in a post: drop the wallet count / sample / "
+                     "'not the whole market' line (a short scope like 'we're tracking' is fine)")
         for m in WHOLE_MARKET.finditer(sent):
             if NEGATED.search(sent[max(0, m.start() - 12):m.start()]):
                 continue

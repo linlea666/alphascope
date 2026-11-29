@@ -115,3 +115,25 @@ def test_styles_take_turns_and_the_reporters_own_wins_a_tie():
     assert least_used(_Used({}), 1, "en", bases, prefer="en_degen") == "en_degen"
     assert least_used(_Used({"en_degen": 3, "en_whale_alert": 1}), 1, "en", bases, prefer="en_degen") == "en_one_liner"
     assert least_used(_Used({"en_degen": 1, "en_whale_alert": 1, "en_one_liner": 1}), 1, "en", bases) == "en_whale_alert"
+
+
+def test_the_writer_never_sees_the_wallet_count_or_a_disclaimer_to_copy():
+    from nr.desk.drafting import for_writer
+    packet = {**PACKET, "constraints": [{"code": "OBSERVED_SAMPLE", "text": "Data covers AlphaScope's observed sample"},
+                                        {"code": "NO_IDENTITY", "text": "unknown"}],
+              "facts": [*PACKET["facts"], {"id": "crowd.sample_traders", "kind": "count", "value": 13989, "display": {}}]}
+    p = for_writer(packet)
+    assert "crowd.sample_traders" not in {f["id"] for f in p["facts"]}
+    note = next(c["text"] for c in p["constraints"] if c["code"] == "OBSERVED_SAMPLE")
+    assert "no note or disclaimer" in note and next(c for c in p["constraints"] if c["code"] == "NO_IDENTITY")["text"] == "unknown"
+
+
+def test_a_sample_note_in_a_post_is_stopped_but_a_short_scope_and_a_side_count_are_not():
+    stop = ["#9 largest $BTC long among ~14,000 wallets we track", "Sample, not the whole exchange",
+            "我们追踪的约1.4万个活跃钱包里排第9", "这批样本能说他稀有", "这不能代表整个市场"]
+    for t in stop:
+        assert "SAMPLE_NOTE" in [f.code for f in phrases.check(t, PACKET, [])], t
+    for t in ["监测范围内第9大BTC多单", "在我们追踪的巨鲸仓位里排第9", "同向多头1528个", "the #9 $BTC long we're tracking"]:
+        assert "SAMPLE_NOTE" not in [f.code for f in phrases.check(t, PACKET, [])], t
+    column = {**PACKET, "event": {"class": "column:research"}}  # a research column may discuss its sample
+    assert phrases.check("样本里 40 个专家", column, []) == []

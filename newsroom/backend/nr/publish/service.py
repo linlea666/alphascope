@@ -81,8 +81,9 @@ def refresh_to_current_facts(s: Session, article_id: int, user_id: int) -> None:
                 dedupe_key=f"card:{art['current_fact_packet_id']}:{v['card_template']}:{art['language']}", priority=20)
     if out["guard_status"] == "fail":
         s.flush()
-        raise HTTPException(409, {"message": "the facts moved: a figure in this draft no longer matches; rewrite it "
-                                             "from the latest facts", "guard": out["guard"]})
+        moved = "、".join(dict.fromkeys(f["text"] for f in out["guard"]["findings"] if f["severity"] == "fail" and f["text"]))
+        raise HTTPException(409, {"message": f"事实有变，这些数字和最新事实对不上：{moved or '见事实检查'}。请点「按最新事实重写」",
+                                  "guard": out["guard"]})
 
 
 def quick_approve(s: Session, article_id: int, user_id: int, ack_duplicate: bool = False) -> dict:

@@ -76,11 +76,15 @@ def style_forbidden(s: Session, style_key: str | None) -> list[str]:
 def carried_facts(s: Session, article_id: int, packet_id: int, parts: dict[str, str]) -> list[dict]:
     """The same text, checked before on older facts: the market-driven figures it quoted then (mark price, paper P&L,
     distance to liquidation, balance...) still stand as a snapshot of that moment, for expiry.snapshot_hours behind the
-    latest facts. The story's own facts (a size, the
-    leverage, an open or a close) are never carried: they must hold on the latest packet."""
-    from nr.facts.builder import VOLATILE, VOLATILE_PREFIXES
+    latest facts; so do the position's value, margin, liquidation price and multiple of the account while its size and
+    leverage are unchanged. The story's own facts (a size, the leverage, an open or a close) are never carried: they
+    must hold on the latest packet."""
+    from nr.facts.builder import MARKET_SCALED, VOLATILE, VOLATILE_PREFIXES
     thread = [parts[k] for k in sorted((k for k in parts if k.startswith("thread.")), key=lambda k: int(k[7:]))]
     hours = settings_store.get(s, "expiry").get("snapshot_hours", 6)
+    held = ("position.size", "position.leverage")  # what has to be the same for a value move to be the market's
+    now = {f["id"]: f["value"] for f in s.execute(text("SELECT content FROM fact_packet WHERE id = :p"),
+                                                    {"p": packet_id}).scalar_one()["facts"] if f["id"] in held}
     packets = s.execute(text("""
         SELECT p.content FROM fact_packet p WHERE p.id <> :p
           AND p.built_at >= (SELECT built_at FROM fact_packet WHERE id = :p) - make_interval(hours => :h)
@@ -89,7 +93,12 @@ def carried_facts(s: Session, article_id: int, packet_id: int, parts: dict[str, 
             AND coalesce(v.thread, '[]'::jsonb) = CAST(:th AS jsonb))"""),
         {"a": article_id, "p": packet_id, "h": int(hours), "b": parts.get("body") or "",
          "th": json.dumps(thread, ensure_ascii=False)}).scalars()
-    return [f for c in packets for f in c["facts"] if f["id"] in VOLATILE or f["id"].startswith(VOLATILE_PREFIXES)]
+    out = []
+    for c in packets:
+        same = all(now.get(k) == next((f["value"] for f in c["facts"] if f["id"] == k), None) for k in held)
+        out += [f for f in c["facts"] if f["id"] in VOLATILE or f["id"].startswith(VOLATILE_PREFIXES)
+                or (same and "position.size" in now and f["id"] in MARKET_SCALED)]
+    return out
 
 
 def guard(s: Session, art: dict, packet_id: int, parts: dict[str, str], facts_used: list[str]) -> dict:

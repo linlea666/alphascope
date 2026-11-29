@@ -98,7 +98,7 @@ def test_platform_urls_and_lengths(sf):
     feed.events = [ev(1, "open", 0, 300, 100000, trader=trader, venue="okx", precision="exact")]
     feed.contexts[trader] = context(trader=trader, venue="okx", positions=[position(szi=300)], synced=False)
     pipeline(sf, feed, NOW)
-    long_zh = "一个 OKX 带单员开出约3000万美元 BTC 多单。" + "数据来自 AlphaScope 观测样本。" * 12
+    long_zh = "一个 OKX 带单员开出约3000万美元 BTC 多单。" + "数据来自 AlphaScope 链上追踪。" * 12
     with sf() as s:
         eid = s.execute(text("SELECT id FROM news_event")).scalar()
         s.execute(text("INSERT INTO star_trader (trader_key, venue, name) VALUES (:k, 'okx', '测试明星')"), {"k": trader})

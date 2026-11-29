@@ -84,8 +84,10 @@ def test_wording_constraints():
     assert "NOTIONAL_AS_MARGIN" in codes("他投入了1234.57万美元本金")
     assert codes("按20倍杠杆估算，保证金约61.73万美元") == []
     assert "WHOLE_MARKET_CLAIM" in codes("全市场都在做多 BTC")
-    assert codes("约 1.4 万钱包的样本，不是全市场；目前未强平") == []  # the disclaimer is not the claim
-    assert codes("Our tracked sample, not the whole market.") == []
+    # the disclaimer is not a whole-market claim, but a post carries no note on our data at all (2026-11-29)
+    assert set(codes("约 1.4 万钱包的样本，不是全市场；目前未强平")) == {"SAMPLE_NOTE"}
+    assert set(codes("Our tracked sample, not the whole market.")) == {"SAMPLE_NOTE"}
+    assert codes("监测范围内第9大的 BTC 多单") == [] and codes("the 9th-largest BTC long we're tracking") == []
     assert codes("还没被强平，这只是我们追踪的一例") == [] and codes("He hasn't been liquidated yet") == []
     assert "PNL_CALLED_REALIZED" not in codes("P&L 来自交易所、含浮盈不是已实现") and \
         "PNL_CALLED_REALIZED" not in codes("leaderboard P&L, not realized")
