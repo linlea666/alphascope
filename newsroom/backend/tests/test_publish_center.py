@@ -2,6 +2,7 @@
 explicitly, trials promoted to real articles."""
 
 import json
+from datetime import timedelta
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -394,16 +395,18 @@ def test_the_platforms_running_figures_do_not_make_a_draft_stale():
     assert material_changes(old, new) == []
 
 
-def _new_packet(s, eid, change: dict) -> tuple[int, int]:
-    """A new packet version for the event with some facts' values changed; returns (old id, new id)."""
+def _new_packet(s, eid, change: dict, later: timedelta = timedelta(minutes=30)) -> tuple[int, int]:
+    """A new packet version for the event, built `later` than the current one, with some facts' values changed;
+    returns (old id, new id)."""
     old_id, content = s.execute(text("""SELECT p.id, p.content FROM fact_packet p JOIN news_event e
                                         ON e.current_fact_packet_id = p.id WHERE e.id = :e"""), {"e": eid}).one()
     content["facts"] = [{**f, "value": change.get(f["id"], f["value"])} for f in content["facts"]]
     new_id = s.execute(text("""INSERT INTO fact_packet (news_event_id, version, builder_version, built_at, content,
                                  content_hash, supersedes_id, change_summary, material, gate_status, blocking_issues)
-                               SELECT news_event_id, version + 1, builder_version, now(), CAST(:c AS jsonb), md5(CAST(:c AS text)),
+                               SELECT news_event_id, version + 1, builder_version, built_at + :later, CAST(:c AS jsonb),
+                                 md5(CAST(:c AS text)),
                                  id, '{}', true, gate_status, blocking_issues FROM fact_packet WHERE id = :o
-                               RETURNING id"""), {"c": json.dumps(content), "o": old_id}).scalar_one()
+                               RETURNING id"""), {"c": json.dumps(content), "o": old_id, "later": later}).scalar_one()
     s.execute(text("UPDATE news_event SET current_fact_packet_id = :p WHERE id = :e"), {"p": new_id, "e": eid})
     return old_id, new_id
 
@@ -441,3 +444,35 @@ def test_a_post_whose_own_figure_moved_goes_to_a_person_with_the_reason(sf):
         s.commit()
         status, why = s.execute(text("SELECT status, stale_reason FROM article WHERE id = :a"), {"a": art}).one()
     assert status == "stale" and "3000万" in why
+
+
+def test_a_market_snapshot_older_than_the_window_no_longer_stands(sf):
+    from nr.articles.stale import on_new_packet
+    nr, eid, art = drafted(sf)
+    with sf() as s:
+        save_version(s, art, Draft(body=ZH + "距强平约9%。", facts_used=["position.notional_usd"]), origin="ai")
+        pub.quick_approve(s, art, nr["chief"])
+        old, new = _new_packet(s, eid, {"position.liq_distance": "0.05", "trader.month_pnl_usd": "300000"},
+                               later=timedelta(hours=7))  # expiry.snapshot_hours is 6
+        on_new_packet(s, eid, old, new, ["trader.month_pnl_usd"])
+        s.commit()
+        status, why = s.execute(text("SELECT status, stale_reason FROM article WHERE id = :a"), {"a": art}).one()
+    assert status == "stale" and "9%" in why
+
+
+def test_drafts_the_old_rule_made_stale_come_back_when_their_text_holds(sf):
+    from nr.articles.stale import recover
+    nr, eid, art = drafted(sf)
+    with sf() as s:
+        aid = assignment.create(s, eid, nr["en"], source="editor", status="accepted", user_id=nr["chief"])
+        other = assignment.accept(s, aid, nr["chief"])
+        save_version(s, other, Draft(body="A verified trend trader opened a ~$30M BTC long at 20x.",
+                                     facts_used=["position.notional_usd"]), origin="ai")
+        pub.quick_approve(s, art, nr["chief"])
+        s.execute(text("""UPDATE article SET status = 'stale', stale_reason = 'facts changed: <builder>',
+                          expires_at = :x WHERE id IN (:a, :b)"""), {"a": art, "b": other, "x": NOW + timedelta(hours=1)})
+        assert sorted(recover(s, NOW)) == sorted([art, other])
+        s.commit()
+        st = dict(s.execute(text("SELECT id, status FROM article WHERE id IN (:a, :b)"), {"a": art, "b": other}).all())
+        jobs = s.execute(text("SELECT count(*) FROM job WHERE kind = 'draft_review'")).scalar()
+    assert st == {art: "approved", other: "draft_ready"} and jobs >= 1  # the unapproved one goes back to review

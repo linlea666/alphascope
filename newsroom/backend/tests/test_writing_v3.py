@@ -277,7 +277,14 @@ def test_drafts_expire_with_their_news(sf):
                      user_id=nr["chief"])
         s.commit()
         exp = s.execute(text("SELECT expires_at FROM article WHERE id = :a"), {"a": art}).scalar()
-    assert exp == seen + timedelta(hours=3)  # whale_open: three hours after the move was seen
+        first = s.execute(text("SELECT min(created_at) FROM article_version WHERE article_id = :a"), {"a": art}).scalar()
+    # whale_open: three hours after the move was seen, but a written draft has six hours for its review
+    assert exp == max(seen + timedelta(hours=3), first + timedelta(hours=6))
+    with sf() as s:  # a revision never shortens it
+        save_version(s, art, Draft(body="巨鲸 $BTC 多单约3000万美元", facts_used=["position.notional_usd"]), origin="human",
+                     user_id=nr["chief"])
+        s.commit()
+        assert s.execute(text("SELECT expires_at FROM article WHERE id = :a"), {"a": art}).scalar() == exp
     assert expire_due(sf, exp - timedelta(minutes=1)) == 0
     assert expire_due(sf, exp + timedelta(minutes=1)) == 1
     with sf() as s:

@@ -438,6 +438,8 @@ async function Rules() {
           <div className="mt-4">
             <FieldForm path="settings/expiry" method="PUT" fields={[
               { name: "ready_hours", ...field("expiry", "ready_hours"), type: "number", value: s.expiry?.ready_hours },
+              { name: "draft_hours", ...field("expiry", "draft_hours"), type: "number", value: s.expiry?.draft_hours },
+              { name: "snapshot_hours", ...field("expiry", "snapshot_hours"), type: "number", value: s.expiry?.snapshot_hours },
             ]} />
           </div>
           <div className="mt-4">

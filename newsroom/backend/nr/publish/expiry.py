@@ -1,7 +1,7 @@
 """Drafts expire with their news: a whale alert is worth posting for a few hours after the move was seen, a column for
 a day. Expired drafts leave the ready list and the publishing API; a rewrite from fresh facts can bring one back."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
@@ -24,6 +24,17 @@ def expires_at(s: Session, event_id: int) -> datetime | None:
     return ev["seen"] + timedelta(hours=hours)
 
 
+def for_draft(s: Session, article_id: int, event_id: int, current: datetime | None) -> datetime | None:
+    """A draft's shelf life: never shorter than it was, its event's, and expiry.draft_hours from its first version,
+    so writing, review and one revision round cannot run it out. Whether to write at all still follows the event."""
+    hours = settings_store.get(s, "expiry").get("draft_hours", 0)
+    first = s.execute(text("SELECT min(created_at) FROM article_version WHERE article_id = :a"), {"a": article_id}).scalar()
+    out = [x for x in (current, expires_at(s, event_id)) if x is not None]
+    if hours:
+        out.append((first or datetime.now(UTC)) + timedelta(hours=hours))
+    return max(out) if out else None
+
+
 def extend_for_ready(s: Session, article_id: int) -> None:
     """An approved draft stays on the ready list at least expiry.ready_hours from now, however old its event: the
     17 drafts approved in the four days to 2026-11-29 all expired within one to three hours with no one there to post."""
@@ -34,7 +45,9 @@ def extend_for_ready(s: Session, article_id: int) -> None:
 
 
 def expire_due(sf: sessionmaker, now: datetime) -> int:
+    from nr.articles.stale import recover
     with sf() as s:
+        recover(s, now)
         # drafts written before expiry existed get their shelf life from their event, once
         for aid, eid in s.execute(text(f"""SELECT id, news_event_id FROM article WHERE expires_at IS NULL
                                           AND status IN ({", ".join(f"'{x}'" for x in LIVE)}) LIMIT 500""")).all():

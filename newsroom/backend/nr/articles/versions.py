@@ -14,7 +14,7 @@ from nr import settings_store
 from nr.guard import duplicates
 from nr.guard.run import GUARD_VERSION
 from nr.guard.run import run as run_guard
-from nr.publish.expiry import expires_at
+from nr.publish import expiry
 
 EDITABLE = ("drafting", "draft_ready", "changes_requested", "stale", "in_review", "expired")
 
@@ -75,15 +75,20 @@ def style_forbidden(s: Session, style_key: str | None) -> list[str]:
 
 def carried_facts(s: Session, article_id: int, packet_id: int, parts: dict[str, str]) -> list[dict]:
     """The same text, checked before on older facts: the market-driven figures it quoted then (mark price, paper P&L,
-    distance to liquidation, balance...) still stand as a snapshot of that moment. The story's own facts (a size, the
+    distance to liquidation, balance...) still stand as a snapshot of that moment, for expiry.snapshot_hours behind the
+    latest facts. The story's own facts (a size, the
     leverage, an open or a close) are never carried: they must hold on the latest packet."""
     from nr.facts.builder import VOLATILE, VOLATILE_PREFIXES
     thread = [parts[k] for k in sorted((k for k in parts if k.startswith("thread.")), key=lambda k: int(k[7:]))]
+    hours = settings_store.get(s, "expiry").get("snapshot_hours", 6)
     packets = s.execute(text("""
-        SELECT p.content FROM fact_packet p WHERE p.id <> :p AND p.id IN (
+        SELECT p.content FROM fact_packet p WHERE p.id <> :p
+          AND p.built_at >= (SELECT built_at FROM fact_packet WHERE id = :p) - make_interval(hours => :h)
+          AND p.id IN (
           SELECT v.fact_packet_id FROM article_version v WHERE v.article_id = :a AND v.body = :b
             AND coalesce(v.thread, '[]'::jsonb) = CAST(:th AS jsonb))"""),
-        {"a": article_id, "p": packet_id, "b": parts.get("body") or "", "th": json.dumps(thread, ensure_ascii=False)}).scalars()
+        {"a": article_id, "p": packet_id, "h": int(hours), "b": parts.get("body") or "",
+         "th": json.dumps(thread, ensure_ascii=False)}).scalars()
     return [f for c in packets for f in c["facts"] if f["id"] in VOLATILE or f["id"].startswith(VOLATILE_PREFIXES)]
 
 
@@ -148,7 +153,8 @@ def save_version(s: Session, article_id: int, d: Draft, *, origin: str, user_id:
     if make_current:  # the shelf life follows the facts this version was written from
         s.execute(text("""UPDATE article SET current_version_id = :v, status = 'draft_ready', stale_reason = NULL,
                                  expires_at = :exp, updated_at = now() WHERE id = :a"""),
-                  {"v": v["id"], "a": article_id, "exp": expires_at(s, art["news_event_id"])})
+                  {"v": v["id"], "a": article_id,
+                   "exp": expiry.for_draft(s, article_id, art["news_event_id"], art["expires_at"])})
     return {**dict(v), "made_current": make_current, "guard": report}
 
 

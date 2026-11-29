@@ -43,7 +43,12 @@ DEFAULTS: dict[str, dict] = {
                          "underwater_add": 3, "notable_trader_move": 3, "whale_close": 6},
                "default_hours": 3, "column_hours": 24,
                # once approved, a draft stays on the ready list at least this long, however old its news
-               "ready_hours": 6},
+               "ready_hours": 6,
+               # once written, a draft has at least this long to be reviewed and approved (from its first version)
+               "draft_hours": 6,
+               # market-driven figures (mark, paper P&L, distance to liquidation, balance) may be this much older than
+               # the latest facts and still stand, as the snapshot the text was written from
+               "snapshot_hours": 6},
     # the language of everything written for the desk rather than for readers (EIC notes, a draft's angle and why-now)
     # auto_accept: the AI editor-in-chief's proposals at or above auto_min_priority are accepted and drafted without
     # waiting for a person (each draft is still fact-checked and reviewed); off by default because it spends on AI

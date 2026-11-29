@@ -1316,6 +1316,14 @@
     "expiry__ready_hours": {
       "name": "Keep ready at least (hours)",
       "desc": "Once approved, a post stays on the ready list at least this long, however old its event. Too short and everything expires when nobody is there to post."
+    },
+    "expiry__draft_hours": {
+      "name": "Review window after writing (hours)",
+      "desc": "Once its first version is written, a draft has at least this long to be reviewed, revised and approved, however old its event. Later revisions never shorten it."
+    },
+    "expiry__snapshot_hours": {
+      "name": "Market snapshot window (hours)",
+      "desc": "Market-driven figures (mark price, paper P&L, distance to liquidation, balance) stand if they appeared in the facts within this window; they need not match the latest. Sizes, leverage and opens/closes must still match the latest facts."
     }
   },
   "scoreParts": {

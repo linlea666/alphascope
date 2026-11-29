@@ -3,6 +3,7 @@ onto them when it still holds (an approved post stays ready); only a draft a fig
 stale. Published posts that cited a changed fact are listed in a correction record for an editor to handle."""
 
 import json
+from datetime import datetime
 
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -80,3 +81,40 @@ def on_new_packet(s: Session, event_id: int, old_packet_id: int | None, new_pack
         VALUES (:e, :o, :n, :m, CAST(:c AS jsonb), CAST(:a AS jsonb)) RETURNING id"""),
         {"e": event_id, "o": old_packet_id, "n": new_packet_id, "m": material, "c": json.dumps(changed),
          "a": json.dumps({"articles": stale, "carried": carried, "publications": affected_pubs})}).scalar_one()
+
+
+def recover(s: Session, now: datetime, limit: int = 50) -> list[int]:
+    """Drafts the old rule made stale on any change of facts (before carry existed), still in time: carried onto the
+    latest facts like any draft now. One that was approved in this text is ready again; any other goes back to review.
+    A draft whose text no longer holds keeps its stale status, with the figure that moved as the reason."""
+    from nr.jobs.queue import enqueue
+    from nr.publish import expiry
+    out = []
+    for aid, in s.execute(text("""SELECT id FROM article WHERE status = 'stale' AND deleted_at IS NULL
+                                    AND stale_reason LIKE 'facts changed: %' AND (expires_at IS NULL OR expires_at > :now)
+                                    ORDER BY id LIMIT :n"""), {"n": limit, "now": now}).all():
+        try:
+            failed = carry(s, aid)
+        except HTTPException as e:
+            failed = str(e.detail)
+        if failed:
+            s.execute(text("UPDATE article SET stale_reason = :r WHERE id = :a"),
+                      {"r": f"facts changed and the text no longer holds: {failed}"[:500], "a": aid})
+            continue
+        # approved in this very text (the earliest version with it predates the approval)?
+        approved = s.execute(text("""
+            SELECT EXISTS (SELECT 1 FROM audit_log l WHERE l.object_type = 'article' AND l.object_id = CAST(:a AS text)
+                             AND l.action = 'article.approve' AND l.at >= (
+                SELECT min(x.created_at) FROM article_version x JOIN article a ON a.id = x.article_id
+                JOIN article_version c ON c.id = a.current_version_id
+                WHERE x.article_id = :a AND x.body = c.body AND x.thread IS NOT DISTINCT FROM c.thread))"""),
+            {"a": aid}).scalar()
+        s.execute(text("UPDATE article SET status = :st WHERE id = :a"),
+                  {"st": "approved" if approved else "draft_ready", "a": aid})
+        if approved:
+            expiry.extend_for_ready(s, aid)
+        else:
+            vid = s.execute(text("SELECT current_version_id FROM article WHERE id = :a"), {"a": aid}).scalar()
+            enqueue(s, "draft_review", {"version_id": vid}, dedupe_key=f"review:{vid}", priority=50, now=now)
+        out.append(aid)
+    return out
