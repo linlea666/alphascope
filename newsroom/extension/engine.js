@@ -507,8 +507,9 @@ async function openTab(s) {
 
 async function closeTab(tab) {
   if (!tab) return;
-  await tab.detach();
+  // closed while still attached, so a leave prompt the page managed to set anyway is answered (cdp.js), then let go
   await chrome.tabs.remove(tab.id).catch(() => {});
+  await tab.detach();
 }
 
 export function quiet(q, d = new Date()) {

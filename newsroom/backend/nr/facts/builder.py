@@ -77,9 +77,12 @@ def explorer_url(trader_key: str, venue: str) -> str | None:
 
 
 def recency(seen: datetime, now: datetime) -> tuple[str, dict] | None:
-    """How long ago, in a post's words. Refreshed when a draft is written. Never "刚刚 / just now" (2026-11-29): a post
-    often goes out an hour or two after it is written, and "just now" would not be true by then."""
+    """How long ago, in a post's words. Refreshed when a draft is written. "刚刚" for the first hours: the post may go out
+    a couple of hours later, and the guard holds it to 6 hours from the observation (after that a robot posts it
+    with "最近" instead)."""
     age = now - seen
+    if age <= timedelta(hours=3):
+        return "just_now", {"zh": ["刚刚"], "en": ["just now"]}
     if age <= timedelta(hours=6):
         return "hours", {"zh": ["过去几小时"], "en": ["in the past few hours"]}
     if age <= timedelta(hours=24):

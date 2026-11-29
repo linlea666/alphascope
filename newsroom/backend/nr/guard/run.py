@@ -10,7 +10,9 @@ from nr.guard.xlength import LIMIT, weighted_length
 GUARD_VERSION = "g2"
 WARN_ONLY = {"STYLE_PHRASE", "NEAR_DUPLICATE_WARN"}
 RECENT = re.compile(r"刚刚|刚才|\bjust now\b|\bmoments ago\b", re.I)
-RECENT_HOURS = 3  # "刚刚" stops being true a few hours after the observation, also for a draft published later
+# "刚刚" reads naturally for a move seen in the last few hours (the user, 2026-11-29): 6 covers the review and the
+# robot's queue; a post that waited longer has it changed to "最近" when a robot takes it (publish.service)
+RECENT_HOURS = 6
 
 
 def run(parts: dict[str, str], packet: dict, *, facts_used: list[str], version_packet_id: int, current_packet_id: int,

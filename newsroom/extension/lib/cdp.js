@@ -18,6 +18,14 @@ chrome.debugger.onDetach.addListener((source, reason) => {
 });
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const NO_LEAVE_PROMPT = `(() => {
+  const add = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (type, ...rest) {
+    if (type === 'beforeunload') return undefined;
+    return add.call(this, type, ...rest);
+  };
+  Object.defineProperty(window, 'onbeforeunload', { configurable: true, get: () => null, set: () => {} });
+})();`;
 const CREATE = /\/graphql\/[^/]+\/(CreateTweet|CreateNoteTweet)\b/;
 
 export class Tab {
@@ -40,6 +48,9 @@ export class Tab {
     await t.send('Fetch.enable', { patterns: [{ urlPattern: '*/graphql/*Create*Tweet*', requestStage: 'Response' }] }).catch(() => {});
     await t.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
     await t.send('Page.setWebLifecycleState', { state: 'active' }).catch(() => {});
+    // this tab is ours to leave: X never gets to hold it with "leave this site? changes may not be saved" (an unsent
+    // reply asked it when the tab was closed, and the browser waited for a person), on every page it loads here
+    await t.send('Page.addScriptToEvaluateOnNewDocument', { source: NO_LEAVE_PROMPT }).catch(() => {});
     // no emulated window size: clicks are placed in the emulated page but delivered to the real window, and a button
     // outside the real one (a side panel narrows it) was never pressed (2026-11-29, Edge)
     return t;

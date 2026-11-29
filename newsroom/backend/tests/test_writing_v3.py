@@ -45,7 +45,7 @@ def test_round_numbers_short_addresses_and_hooks_pass_the_guard():
     assert codes(phrases.check("爆仓价6.35万，离现价只剩2.69%。", packet, [])) == []  # a price, not an event
 
 
-def test_just_now_only_holds_for_three_hours():
+def test_just_now_holds_for_six_hours():
     seen = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
     packet = {"facts": [{"id": "change.recency", "kind": "text", "value": "just_now", "as_of": seen.isoformat(),
                          "display": {"zh": ["刚刚"], "en": ["just now"]}}], "constraints": [], "event": {"class": "whale_open"}}
@@ -54,8 +54,8 @@ def test_just_now_only_holds_for_three_hours():
         return run_guard({"body": "刚刚，巨鲸开出 $BTC 空单"}, packet, facts_used=[], version_packet_id=1,
                          current_packet_id=1, long_post_allowed=False, allow=[], forbidden=[], duplicate=None,
                          dup_block=1, dup_warn=1, now=now)
-    assert report(seen + timedelta(hours=2))["status"] == "pass"
-    assert [f["code"] for f in report(seen + timedelta(hours=4))["findings"]] == ["RECENCY_STALE"]
+    assert report(seen + timedelta(hours=5))["status"] == "pass"  # review and the robot's queue fit in (2026-11-29)
+    assert [f["code"] for f in report(seen + timedelta(hours=7))["findings"]] == ["RECENCY_STALE"]
 
 
 def test_hooks_rank_the_story_and_a_style_can_prefer_its_kind():
@@ -103,7 +103,7 @@ def test_v3_writes_in_the_reporters_house_style_and_code_adds_the_link(sf):
     data = json.loads(req["user"].split("<data>", 1)[1].split("</data>", 1)[0])
     assert data["style"]["name"] == "鲸鱼警报"  # reporter_breaking's house style, not the account's
     assert data["hooks"][0]["key"] == "top_of_sample" and "at most 120 characters" in req["user"]
-    assert fact(data["fact_packet"], "change.recency")["display"]["zh"] == ["过去几小时"]
+    assert fact(data["fact_packet"], "change.recency")["display"]["zh"] == ["刚刚"]  # seen within the last 3 hours
     with sf() as s:
         v = s.execute(text("SELECT thread, guard_report, reply_text, style_key FROM article_version WHERE article_id = :a"),
                       {"a": art}).one()

@@ -199,23 +199,24 @@ def hard_findings(report: dict) -> list[dict]:
     return [f for f in report["findings"] if f["severity"] == "fail" and f["code"] != "NEAR_DUPLICATE"]
 
 
-# "刚刚" / "just now" holds for a few hours after the move was seen (guard RECENT_HOURS); an approved post that
-# waited longer for its robot goes out without the word rather than not at all
-STALE_RECENCY = re.compile(r"(?:刚刚|刚才)[，,]?\s*|\b(?:just now|moments ago)\b[,]?\s*", re.I)
+# "刚刚" / "just now" holds for some hours after the move was seen (guard RECENT_HOURS); an approved post that waited
+# longer for its robot says "最近" / "recently" instead, which keeps the sentence whole ("有人最近以 40 倍杠杆加仓了…")
+STALE_RECENCY = {"刚刚": "最近", "刚才": "最近"}
+STALE_RECENCY_EN = re.compile(r"\b(just now|moments ago)\b", re.I)
 
 
 def drop_recency(t: str | None) -> str | None:
     if not t:
         return t
-    out = STALE_RECENCY.sub("", t)
-    # a line that began with the word begins with what followed it
-    return "\n".join(ln[:1].upper() + ln[1:] if ln[:1].isascii() else ln for ln in out.split("\n")).strip()
+    for old, new in STALE_RECENCY.items():
+        t = t.replace(old, new)
+    return STALE_RECENCY_EN.sub(lambda m: "Recently" if m.group(1)[0].isupper() else "recently", t)
 
 
 def ready_to_post(s: Session, article_id: int) -> list[dict]:
-    """The check right before a robot posts: the approved text on the latest facts, now. A "just now" that went
-    stale is taken out (a new version, the post stays approved); anything else that fails is returned, and the
-    article goes to a person with the reason."""
+    """The check right before a robot posts: the approved text on the latest facts, now. A "刚刚 / just now" past its
+    hours becomes "最近 / recently" (a new version, the post stays approved); anything else that fails is returned, and
+    the article goes to a person with the reason."""
     art = versions.load(s, article_id)
     v = versions.current_version(s, article_id)
     hard = hard_findings(check_posted(s, art, v, None)[1])

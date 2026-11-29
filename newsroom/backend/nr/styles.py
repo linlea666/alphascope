@@ -277,16 +277,15 @@ HOUSE_V3 = [
            "🐋 {short address} just took his $BTC long to {amount}\nLiquidation: {liq price}"]),
     _next("zh_portfolio", extra_avoid=_ZH_AVOID),
 ]
-# no "刚刚" in the Chinese voices (2026-11-29): a post often goes out an hour or two after it is written
-def _no_just_now(st: dict) -> dict:
+# "刚刚" in the Chinese voices: fine for a move seen in the last hours (2026-11-29, the user); said in the guide so a
+# writer knows, which also makes these the styles' next version
+def _just_now_ok(st: dict) -> dict:
     if st["language"] != "zh":
         return st
-    cut = lambda t: t.replace("刚刚，", "").replace("刚刚", "")  # noqa: E731
-    return {**st, "guide": st["guide"].replace("（🚨鲸鱼警报 / 突发 / 刚刚）", "（🚨鲸鱼警报 / 突发）")
-            .replace("『刚刚，巨鲸又上头了』", "『巨鲸又上头了』"), "examples": [cut(e) for e in st.get("examples", [])]}
+    return {**st, "guide": st["guide"] + "「刚刚」可以照常用（几个小时内的动作）；帖子拖得更久时，系统会换成「最近」。"}
 
 
-HOUSE_V3 = [_no_just_now(st) for st in HOUSE_V3]
+HOUSE_V3 = [_just_now_ok(st) for st in HOUSE_V3]
 # the way the big alert accounts post next to a screenshot: two flat lines, size and leverage, then the liquidation
 CLEAN = [
     _house("clean_alert", "en", "Clean alert",

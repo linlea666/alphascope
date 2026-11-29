@@ -199,7 +199,7 @@ def _approved_text_becomes(sf, art, body):
         s.commit()
 
 
-def test_a_stale_just_now_is_dropped_before_posting_and_other_failures_go_to_a_person(client, sf):
+def test_a_stale_just_now_becomes_recently_before_posting_and_other_failures_go_to_a_person(client, sf):
     from tests.test_publish_center import ZH
     nr, art = ready(sf)
     h = login(client, "chief")
@@ -207,7 +207,7 @@ def test_a_stale_just_now_is_dropped_before_posting_and_other_failures_go_to_a_p
     _approved_text_becomes(sf, art, "刚刚，" + ZH)  # no recent observation in these facts: "刚刚" no longer holds
     r = client.post(f"/api/feed/{art}/claim", headers=bot)
     assert r.status_code == 200, r.text
-    assert "刚刚" not in r.json()["post"]["posts"][0] and r.json()["post"]["posts"][0].startswith(ZH[:6])
+    assert r.json()["post"]["posts"][0] == "最近，" + ZH  # past its hours, "刚刚" says "最近" and the sentence stays whole
     with sf() as s:
         assert s.execute(text("SELECT status FROM article WHERE id = :a"), {"a": art}).scalar() == "approved"
         assert s.execute(text("SELECT count(*) FROM audit_log WHERE action = 'article.recency_dropped'")).scalar() == 1

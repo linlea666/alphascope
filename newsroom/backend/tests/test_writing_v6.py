@@ -174,15 +174,23 @@ def test_a_closed_trade_gets_its_own_card():
         assert cairosvg.svg2png(bytestring=svg.encode())[:4] == b"\x89PNG"
 
 
-def test_no_just_now_anywhere_a_writer_looks():
-    """A post often goes out an hour or two after it is written: "刚刚 / just now" is neither offered nor shown."""
+def test_just_now_is_written_and_a_post_that_waited_says_recently():
+    """"刚刚" reads naturally (the user, 2026-11-29): offered for the first hours, held to 6 by the guard, and a post
+    that waited longer says "最近" / "recently" instead of losing the word."""
     from datetime import UTC, datetime, timedelta
 
     from nr.facts.builder import recency
+    from nr.guard.run import RECENT_HOURS
+    from nr.publish.service import drop_recency
     seen = datetime(2026, 11, 29, 10, 0, tzinfo=UTC)
-    assert recency(seen, seen + timedelta(minutes=5))[1] == {"zh": ["过去几小时"], "en": ["in the past few hours"]}
+    assert recency(seen, seen + timedelta(hours=2))[1] == {"zh": ["刚刚"], "en": ["just now"]}
+    assert recency(seen, seen + timedelta(hours=4))[1]["zh"] == ["过去几小时"]
+    assert RECENT_HOURS == 6
+    assert drop_recency("有人刚刚以 40 倍杠杆加仓了 448 万美元的 $BTC 多单") == "有人最近以 40 倍杠杆加仓了 448 万美元的 $BTC 多单"
+    assert drop_recency("Just now a whale added $4.48M") == "Recently a whale added $4.48M"
     texts = {(k, lang): system for k, lang, system, _u in prompts_v4.APPENDED}
-    assert "不写「刚刚」「刚才」" in texts[("reporter", "zh")] and 'never "just now"' in texts[("reporter", "en")]
+    assert "系统会把「刚刚」换成「最近」" in texts[("reporter", "zh")] and "recently" in texts[("reporter", "en")]
+    assert "不写「刚刚」" not in texts[("reporter", "zh")]
     for st in HOUSE_V3:
         if st["language"] == "zh":
-            assert not any("刚刚" in x for x in [st["guide"], *st.get("examples", [])]), st["key"]
+            assert "「刚刚」可以照常用" in st["guide"], st["key"]
