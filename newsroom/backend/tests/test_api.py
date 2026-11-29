@@ -230,7 +230,8 @@ def test_onboarding_checklist_follows_the_data(client, sf):
     newsroom(sf, accounts_active=False)
     h = login(client, "chief")
     steps = {x["key"]: x["done"] for x in client.get("/api/onboarding", headers=h).json()["steps"]}
-    assert steps == {"model": False, "bind": True, "account": False, "prompts": False, "trial": False, "publish": False}
+    assert steps == {"model": False, "bind": True, "prices": True, "account": False, "prompts": False, "trial": False,
+                     "publish": False}
     with sf() as s:
         s.execute(text("UPDATE ai_model_config SET last_test_ok = true"))
         s.execute(text("UPDATE editorial_account SET status = 'active'"))
@@ -241,3 +242,7 @@ def test_onboarding_checklist_follows_the_data(client, sf):
                 "reporter_square"]}, headers=h)
     steps = {x["key"]: x["done"] for x in client.get("/api/onboarding", headers=h).json()["steps"]}
     assert steps["model"] and steps["account"] and steps["prompts"] and not steps["trial"]
+    with sf() as s:  # an enabled model without a price makes every call "$0" and the budget toothless
+        s.execute(text("UPDATE ai_model_config SET input_usd_per_mtok = 0, output_usd_per_mtok = 0"))
+        s.commit()
+    assert not {x["key"]: x["done"] for x in client.get("/api/onboarding", headers=h).json()["steps"]}["prices"]

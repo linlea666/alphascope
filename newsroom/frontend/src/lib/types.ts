@@ -89,6 +89,7 @@ export type Account = {
   audience_profile: Record<string, unknown>;
   timezone: string;
   style_key: string | null;
+  enabled_styles: string[];
   allowed_event_classes: string[];
   min_score: number;
   daily_post_budget: number;

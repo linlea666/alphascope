@@ -289,7 +289,7 @@
     "positioning": "Positioning",
     "audience": "Audience profile (JSON)",
     "timezone": "Time zone",
-    "style": "Style",
+    "style": "Enabled styles",
     "classes": "Event types it takes",
     "minScore": "Minimum score",
     "budget": "Daily post budget",
@@ -306,7 +306,7 @@
     "platform": "Platform",
     "venues": "Venues covered (comma separated: hyperliquid, okx, binance; X accounts hyperliquid, OKX Square okx, Binance Square binance)",
     "linkInThread": "Full wallet address as the first reply",
-    "styleHelp": "Accounts are not tied to reporters: any reporter can post here in their own style (Settings → Rules → reporter styles). This is only used when a reporter has none",
+    "styleHelp": "Only the ticked styles write for this account; each lists the events it fits. An event no enabled style fits is not taken by this account. Reporters are not tied to accounts: any reporter writes here in an enabled style (its own default when enabled, otherwise the least used lately). Tick at least one.",
     "statusHelp": "Active: gets coverage; paused: trials only; retired: unused",
     "authShort": "Authorization",
     "classesHelp": "None ticked = every event type",
@@ -319,7 +319,12 @@
     "nameFull": "Nickname",
     "nameMasked": "Masked",
     "showAvatar": "Trader avatars on square cards",
-    "showAvatarHelp": "Draw the trader's public avatar on square cards; off uses the nickname's initial."
+    "showAvatarHelp": "Draw the trader's public avatar on square cards; off uses the nickname's initial.",
+    "fitsAll": "every event",
+    "fitsStar": "star moves",
+    "fitsColumns": "columns",
+    "zhOnly": " (Chinese only)",
+    "noStyles": "not set (any)"
   },
   "publications": {
     "title": "Publications",
@@ -1299,6 +1304,14 @@
     "stars__merge_minutes": {
       "name": "Merge window (minutes)",
       "desc": "A star's moves within this many minutes become one piece."
+    },
+    "review__auto_pass_score": {
+      "name": "AI review pass mark",
+      "desc": "A draft whose review totals this much (mean of the seven scores x 20, out of 100) goes to Ready even if the reviewer wanted a polish; a reject or a risk score under 3 still goes to a person. 0 turns it off."
+    },
+    "expiry__ready_hours": {
+      "name": "Keep ready at least (hours)",
+      "desc": "Once approved, a post stays on the ready list at least this long, however old its event. Too short and everything expires when nobody is there to post."
     }
   },
   "scoreParts": {
@@ -1470,7 +1483,7 @@
   },
   "onboarding": {
     "title": "Getting started",
-    "intro": "Do these six steps in order and the system finds news and drafts posts on its own; you review and publish. This box disappears when you're done.",
+    "intro": "Do these seven steps in order and the system finds news and drafts posts on its own; you review and publish. This box disappears when you're done.",
     "go": "Go",
     "model": {
       "title": "Add an AI model and test it",
@@ -1479,6 +1492,10 @@
     "bind": {
       "title": "Bind the AI roles to the model",
       "how": "AI roles: 'Bind a model to all roles'"
+    },
+    "prices": {
+      "title": "Fill in model prices",
+      "how": "Settings → AI models: edit each enabled model and fill in input / output USD per million tokens. At 0 every call costs $0 and the daily AI budget never stops anything"
     },
     "account": {
       "title": "Turn on at least one account",
@@ -1576,7 +1593,9 @@
       "style_fit": "Matches the chosen style",
       "risk": "Hype, inside-info hints, sample called the market",
       "publishable": "Could go out as is"
-    }
+    },
+    "total": "Total {n}",
+    "totalHint": "Mean of the seven scores x 20; at or over the bar under Rules it goes out on its own"
   },
   "publish": {
     "title": "Posts",
@@ -1588,15 +1607,17 @@
       "attention": "Needs you",
       "writing": "Writing",
       "published": "Posted",
-      "trash": "Bin"
+      "trash": "Bin",
+      "missed": "Missed"
     },
     "tabHint": {
       "ready": "Approved and in time, soonest to expire first. The extension / RPA take exactly this list.",
-      "review": "Being reviewed or revised by the AI; they move on by themselves.",
-      "attention": "A person decides: reviewer rejection, failed fact check, or changed facts.",
+      "review": "Drafts the AI is still reviewing or revising. They move to Ready on their own; anything that needs a person moves to Needs you. You can approve one right away.",
+      "attention": "Needs a person: the AI reviewer still wants changes after its automatic round, the reviewer rejected it, the fact check failed, or the facts changed. Open one to see why, then approve, revise from the review or kill.",
       "writing": "The AI is writing these.",
       "published": "Posted, with their records.",
-      "trash": "Expired, killed or deleted."
+      "trash": "Expired, killed or deleted.",
+      "missed": "Approved in the last 24 hours but expired with nobody taking or copying them. Connect the extension / RPA, or lengthen \"keep ready at least\" under Rules. Rewrite from fresh facts when the position has moved."
     },
     "empty": {
       "ready": "Nothing ready yet.",
@@ -1604,7 +1625,8 @@
       "attention": "Nothing here.",
       "writing": "Nothing here.",
       "published": "Nothing here.",
-      "trash": "Nothing here."
+      "trash": "Nothing here.",
+      "missed": "Nothing missed in the last 24 hours."
     },
     "today": "{n} posted in the last 24h",
     "allLanguages": "All languages",
@@ -1722,7 +1744,10 @@
     "why": {
       "stale": "facts changed",
       "guard": "failed fact check",
-      "rejected": "reviewer rejected"
+      "rejected": "reviewer rejected",
+      "ai_revise": "Reviewer still wants changes (one automatic round done)",
+      "held": "Approved by the AI, similar to another post: confirm",
+      "person": "Waiting for your approval"
     },
     "claimed": "taken by {name}",
     "selected": "{n} selected",
@@ -1736,7 +1761,11 @@
     "noTitle": "(untitled)",
     "selectAll": "Select all",
     "approveStale": "Re-check and approve",
-    "approveStaleHint": "Approves as is; the figures are checked against the latest facts on the way"
+    "approveStaleHint": "Approves as is; the figures are checked against the latest facts on the way",
+    "missedBanner": "{n} approved posts expired in the last 24 hours with nobody taking them",
+    "missedLink": "Show",
+    "eventAge": "event {t} ago",
+    "eventAgeOld": "The event was {t} ago: \"just now\" in the text may be off; rewrite from fresh facts"
   },
   "tokens": {
     "title": "API tokens",

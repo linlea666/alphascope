@@ -24,6 +24,15 @@ def expires_at(s: Session, event_id: int) -> datetime | None:
     return ev["seen"] + timedelta(hours=hours)
 
 
+def extend_for_ready(s: Session, article_id: int) -> None:
+    """An approved draft stays on the ready list at least expiry.ready_hours from now, however old its event: the
+    17 drafts approved in the four days to 2026-11-29 all expired within one to three hours with no one there to post."""
+    hours = settings_store.get(s, "expiry").get("ready_hours", 0)
+    if hours:
+        s.execute(text("""UPDATE article SET expires_at = greatest(expires_at, now() + make_interval(hours => :h))
+                          WHERE id = :a"""), {"h": int(hours), "a": article_id})
+
+
 def expire_due(sf: sessionmaker, now: datetime) -> int:
     with sf() as s:
         # drafts written before expiry existed get their shelf life from their event, once

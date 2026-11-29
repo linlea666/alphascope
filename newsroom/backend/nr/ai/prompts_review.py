@@ -101,6 +101,24 @@ day: "two in a row"), don't dock it for "insufficient evidence" or an imprecise 
 the draft says the opposite of a fact or adds something the facts don't contain. Mention small flaws (wording, rhythm)
 in issues, but if the post reads well and misleads no one, give publishable 4 and approve."""
 
+# v4: 72% of drafts came back "revise" for number spacing and wording, sat with nobody and expired (2026-11-29).
+# revise is for real problems only; taste goes in the notes of an approve. A total score threshold
+# (review.auto_pass_score) also lets a well-scored "revise" through, so scores must be honest either way.
+V4_ZH = """
+
+什么时候判 revise（这一条优先于上面的结论标准）：只有出现下面这些真问题时才判 revise——
+和事实相反或编造、误导读者（夸大、暗示内幕或身份、把样本说成全市场）、像在喊单、可能被平台处罚、开头完全没有信息量。
+措辞略生硬、数字稍密、节奏一般、结尾普通这些口味问题，判 approve，在 issues 和 revision_note 里写出建议，下次参考。
+各项分数照实打，不要因为想让它通过就抬分，也不要因为有小瑕疵就压分。"""
+
+V4_EN = """
+
+When to say revise (this overrides the verdict rule above): only for a real problem - something that contradicts or
+invents a fact, misleads (hype, hinting at inside info or identity, the sample called the market), reads like a trade
+call, could get the account penalised, or a first line with no information at all. Slightly stiff wording, a few too
+many numbers, so-so rhythm or an ordinary closer are matters of taste: approve, and put the suggestions in issues and
+revision_note for next time. Score every item honestly - don't lift scores to pass a draft or sink them over nits."""
+
 SEEDS_REVIEW = [
     ("reviewer", 1, "zh", REVIEWER_ZH, REVIEWER_ZH_USER),
     ("reviewer", 1, "en", REVIEWER_EN, REVIEWER_EN_USER),
@@ -112,4 +130,8 @@ SEEDS_REVIEW = [
                                               V2_ZH + V3_ZH + "\n\n只回复一个符合要求格式的 JSON 对象。"), REVIEWER_ZH_USER),
     ("reviewer", 3, "en", REVIEWER_EN.replace("\n\nReply with one JSON object", V2_EN + V3_EN + "\n\nReply with one JSON object"),
      REVIEWER_EN_USER),
+    ("reviewer", 4, "zh", REVIEWER_ZH.replace("\n\n只回复一个符合要求格式的 JSON 对象。",
+                                              V2_ZH + V3_ZH + V4_ZH + "\n\n只回复一个符合要求格式的 JSON 对象。"), REVIEWER_ZH_USER),
+    ("reviewer", 4, "en", REVIEWER_EN.replace("\n\nReply with one JSON object",
+                                              V2_EN + V3_EN + V4_EN + "\n\nReply with one JSON object"), REVIEWER_EN_USER),
 ]

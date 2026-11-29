@@ -22,6 +22,7 @@ from nr.auth.sessions import CurrentUser
 from nr.crypto import encrypt
 from nr.db import get_session
 from nr.feed import health
+from nr.styles import FITS, HOUSE_LANGUAGES, SQUARE_STYLES, X_STYLES
 
 router = APIRouter(prefix="/api", tags=["admin"])
 ADMIN = require_roles("admin")
@@ -126,6 +127,16 @@ class AccountIn(BaseModel):
     authorization_status: Literal["pending", "authorized", "expired", "revoked"] = "pending"
     authorization_expires_at: str | None = None
     authorization_note: str | None = Field(None, max_length=1000)
+    # house styles this account posts in (base keys); only these produce posts for it
+    enabled_styles: list[str] = Field(default_factory=lambda: list(X_STYLES), min_length=1, max_length=20)
+
+    @field_validator("enabled_styles")
+    @classmethod
+    def _known_styles(cls, v):
+        unknown = [k for k in v if k not in FITS]
+        if unknown:
+            raise ValueError(f"unknown styles: {', '.join(unknown)}")
+        return list(dict.fromkeys(v))
 
     @field_validator("positioning", mode="before")
     @classmethod
@@ -200,6 +211,15 @@ def get_permissions(account_id: int, s: Session = Depends(get_session), user: Cu
 @router.get("/styles")
 def list_styles(s: Session = Depends(get_session), user: CurrentUser = Depends(active_user)):
     return rows(s, "SELECT * FROM editorial_style ORDER BY key, version DESC")
+
+
+@router.get("/styles/house")
+def house_styles(s: Session = Depends(get_session), user: CurrentUser = Depends(active_user)):
+    """The styles an account can turn on, with their names in both languages and the events each fits."""
+    names = {(r["key"], r["language"]): r["name"] for r in rows(s, """
+        SELECT DISTINCT ON (key) key, language, name FROM editorial_style ORDER BY key, version DESC""")}
+    return [{"key": k, "zh": names.get((f"zh_{k}", "zh")), "en": names.get((f"en_{k}", "en")),
+             "languages": sorted(HOUSE_LANGUAGES[k]), "fits": FITS[k], "square": k in SQUARE_STYLES} for k in FITS]
 
 
 @router.get("/settings")
@@ -552,6 +572,9 @@ def onboarding(s: Session = Depends(get_session), user: CurrentUser = Depends(ac
     steps = [
         ("model", bool(ready["tested_ok"]), "ai"),
         ("bind", bool(ready["models"]) and not ready["core_unbound"], "agents"),
+        # with no price the calls cost "$0" and the daily AI budget never stops anything
+        ("prices", not one_of("""SELECT 1 FROM ai_model_config WHERE enabled
+                                 AND input_usd_per_mtok = 0 AND output_usd_per_mtok = 0 LIMIT 1"""), "ai"),
         ("account", one_of("SELECT 1 FROM editorial_account WHERE status = 'active' LIMIT 1"), None),
         ("prompts", behind == 0, "agents"),
         ("trial", one_of("SELECT 1 FROM article_version WHERE origin = 'ai' LIMIT 1"), None),

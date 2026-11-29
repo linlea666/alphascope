@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
 import { bff, toast } from "@/lib/bff";
+import { ago, reviewTotal } from "@/lib/format";
 import { platformName } from "@/lib/glossary";
 import { PostCard, type Card } from "./PostCard";
 import { Badge, button } from "./ui";
@@ -20,6 +21,7 @@ function left(expires: string | null, now: number): { text: string; tone: "up" |
 export function PostList({ cards, now, roleNames, columnNames, bulk }: { cards: Card[]; now: number;
   roleNames: Record<string, string>; columnNames: Record<string, string>; bulk: ("approve" | "kill")[] }) {
   const t = useTranslations("publish");
+  const tv = useTranslations("review");
   const router = useRouter();
   const [open, setOpen] = useState<number | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
@@ -56,7 +58,9 @@ export function PostList({ cards, now, roleNames, columnNames, bulk }: { cards: 
           const l = left(c.expires_at, now);
           const title = (c.headline || c.body.split("\n").find((x) => x.trim()) || t("noTitle")).slice(0, 80);
           const subject = c.column_key ? (columnNames[c.column_key] ?? c.column_key) : c.coin;
-          const score = c.review?.scores?.publishable;
+          const score = reviewTotal(c.review?.scores);
+          const age = ago(c.seen_at, now);
+          const old = age !== null && age.hours >= 3 && c.status === "approved";
           return (
             <Fragment key={c.id}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm hover:bg-bg/50">
@@ -69,7 +73,9 @@ export function PostList({ cards, now, roleNames, columnNames, bulk }: { cards: 
                   <Badge>{t(`venue.${c.venue}`)}</Badge>
                   <span className="text-muted">{platformName(c.platform)} @{c.handle} · {c.language === "zh" ? "中文" : "EN"} · {subject}
                     {c.agent_key ? ` · ${roleNames[c.agent_key] ?? c.agent_key}` : ""}</span>
-                  {score !== undefined && <Badge tone={score >= 4 ? "up" : score >= 3 ? "warn" : "down"}>{t("score", { n: score })}</Badge>}
+                  {score !== null && <Badge tone={score >= 80 ? "up" : score >= 60 ? "warn" : "down"}>{tv("total", { n: score })}</Badge>}
+                  {age && c.status !== "published" && <span title={old ? t("eventAgeOld", { t: age.text }) : undefined}>
+                    <Badge tone={old ? "warn" : "neutral"}>{t("eventAge", { t: age.text })}</Badge></span>}
                   {l && c.status !== "published" && <Badge tone={l.tone}>{l.text === "0" ? t("expiredNow") : t("left", { t: l.text })}</Badge>}
                   {c.claimed_by && <Badge tone="accent">{t("claimed", { name: c.claimed_by })}</Badge>}
                   <button className="text-accent" onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? t("close") : t("open")}</button>

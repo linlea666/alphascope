@@ -431,6 +431,12 @@ async function Rules() {
             <FieldForm path="settings/review" method="PUT" fields={[
               { name: "ai_ready", ...field("review", "ai_ready"), type: "checkbox", value: s.review.ai_ready },
               { name: "four_eyes", ...field("review", "four_eyes"), type: "checkbox", value: s.review.four_eyes },
+              { name: "auto_pass_score", ...field("review", "auto_pass_score"), type: "number", value: s.review.auto_pass_score },
+            ]} />
+          </div>
+          <div className="mt-4">
+            <FieldForm path="settings/expiry" method="PUT" fields={[
+              { name: "ready_hours", ...field("expiry", "ready_hours"), type: "number", value: s.expiry?.ready_hours },
             ]} />
           </div>
           <div className="mt-4">

@@ -36,6 +36,7 @@ from nr.guard.xlength import weighted_length
 from nr.jobs.queue import enqueue
 from nr.publish.expiry import expires_at
 from nr.stories.memory import story_memory
+from nr.styles import base_key, fitting
 
 log = logging.getLogger(__name__)
 MODES = ("draft", "polish", "fix")
@@ -49,6 +50,16 @@ def char_budget(rule: dict | None, language: str, long_ok: bool) -> int:
         cap = 300 if language == "zh" else 600
         return min(cap, int(rule["limit"] * 0.9)) if rule and not rule["weighted"] else cap
     return int(rule["limit"] * 0.86) // 2 if language == "zh" else rule["limit"] - 30
+
+
+def least_used(s, account_id: int, language: str, bases: list[str]) -> str | None:
+    """Of these styles, the one this account has posted in least over the past week (the first on a tie)."""
+    if not bases:
+        return None
+    used = dict(s.execute(text("""
+        SELECT v.style_key, count(*) FROM article a JOIN article_version v ON v.id = a.current_version_id
+        WHERE a.account_id = :a AND a.created_at > now() - interval '7 days' GROUP BY 1"""), {"a": account_id}).all())
+    return min((f"{language}_{b}" for b in bases), key=lambda k: used.get(k, 0))
 
 
 def fresh_recency(packet: dict, now) -> dict:
@@ -97,9 +108,9 @@ def generate_draft(sf: sessionmaker, assignment_id: int, now: datetime, job_id: 
         a = s.execute(text("""
             SELECT asg.*, acc.handle, acc.display_name, acc.language, acc.positioning, acc.audience_profile, acc.platform,
                    acc.long_post_allowed, acc.link_in_thread, acc.reply_explorer_link, asg.style_key AS asg_style,
-                   acc.style_key AS acc_style, acc.name_display, acc.show_avatar,
+                   acc.style_key AS acc_style, acc.name_display, acc.show_avatar, acc.enabled_styles,
                    ar.id AS article_id,
-                   ne.current_fact_packet_id, ne.event_class, ne.coin, ne.gate_status, ne.story_id
+                   ne.current_fact_packet_id, ne.event_class, ne.coin, ne.gate_status, ne.story_id, ne.column_key
             FROM assignment asg JOIN editorial_account acc ON acc.id = asg.account_id
             JOIN news_event ne ON ne.id = asg.news_event_id LEFT JOIN article ar ON ar.assignment_id = asg.id
             WHERE asg.id = :i"""), {"i": assignment_id}).mappings().first()
@@ -133,13 +144,21 @@ def generate_draft(sf: sessionmaker, assignment_id: int, now: datetime, job_id: 
         prompt = row["system_text"] if row else None
         v2 = "lede_fact_ids" in (prompt or "")
         v3 = "hooks[0]" in (prompt or "")
-        # style: chosen for this run > set on the assignment > the reporter's house style (v3) > the account's
+        # style: chosen for this run > set on the assignment > the reporter's house style (v3), among the account's
+        # enabled styles; the account's own style_key only for an account with none enabled (older rows)
         reporter = a["agent_key"] or "reporter"
         house = (settings_store.get(s, "styles")["by_reporter"].get(reporter)
                  or settings_store.DEFAULTS["styles"]["by_reporter"].get(reporter, "")).replace("{language}", a["language"]) \
             if v3 else None
+        # only the account's enabled styles write for it: the assignment's and the reporter's are used when enabled,
+        # otherwise the least-used enabled style that fits the event (a style picked for this run still wins)
+        preferred = [k for k in (a["asg_style"], house) if base_key(k) in a["enabled_styles"]]
+        if not preferred and a["enabled_styles"]:
+            preferred = [least_used(s, a["account_id"], a["language"], fitting(
+                a["enabled_styles"], a["language"], a["event_class"], a["column_key"],
+                bool((packet.get("subject") or {}).get("star"))))]
         style = None
-        for key in (style_key, a["asg_style"], house, a["acc_style"]):
+        for key in (style_key, *preferred, *(() if a["enabled_styles"] else (a["asg_style"], house, a["acc_style"]))):
             if key and (style := s.execute(text("""SELECT key, name, guide, structure, forbidden, examples
                                                     FROM editorial_style WHERE key = :k ORDER BY version DESC LIMIT 1"""),
                                            {"k": key}).mappings().first()):

@@ -34,12 +34,16 @@ DEFAULTS: dict[str, dict] = {
     "ai": {"enabled": True, "auto_eic": True},
     # four_eyes: the author of the current version may not approve it (turn on once there is more than one editor)
     # ai_ready: a draft the AI desk reviewer approves goes straight to ready-to-post (a person can still pull it)
-    "review": {"four_eyes": False, "ai_ready": True},
+    # auto_pass_score: a draft whose review totals this much (0-100, the mean of the seven scores x 20) is ready too,
+    # even if the reviewer wanted a polish; not a reject, not with risk under 3; 0 turns it off
+    "review": {"four_eyes": False, "ai_ready": True, "auto_pass_score": 75},
     "columns": {"disabled": []},
     # how long a draft stays worth posting after the move was seen, per event class (hours)
     "expiry": {"hours": {"near_liquidation": 1, "liquidation": 1, "whale_open": 3, "whale_add": 3, "flip": 3,
                          "underwater_add": 3, "notable_trader_move": 3, "whale_close": 6},
-               "default_hours": 3, "column_hours": 24},
+               "default_hours": 3, "column_hours": 24,
+               # once approved, a draft stays on the ready list at least this long, however old its news
+               "ready_hours": 6},
     # the language of everything written for the desk rather than for readers (EIC notes, a draft's angle and why-now)
     # auto_accept: the AI editor-in-chief's proposals at or above auto_min_priority are accepted and drafted without
     # waiting for a person (each draft is still fact-checked and reviewed); off by default because it spends on AI

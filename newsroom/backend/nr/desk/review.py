@@ -20,6 +20,19 @@ from nr.publish import service as pub
 MAX_ROUNDS = 2  # one automatic revision, then a person decides
 
 
+def total_score(scores: dict) -> int:
+    """The seven 1-5 scores as one 0-100 number: their mean times 20."""
+    vals = [v for v in scores.values() if isinstance(v, int | float)]
+    return round(sum(vals) / len(vals) * 20) if vals else 0
+
+
+def passes_bar(s, verdict: str, scores: dict) -> bool:
+    """review.auto_pass_score: a draft scored at or over the bar is ready even when the reviewer asked for a polish,
+    unless it called the draft a reject or scored its risk under 3 (0 turns the bar off)."""
+    bar = settings_store.get(s, "review").get("auto_pass_score", 0)
+    return bool(bar) and verdict == "revise" and total_score(scores) >= bar and scores.get("risk", 0) >= 3
+
+
 def review_version(sf: sessionmaker, version_id: int, now: datetime, job_id: int | None = None,
                    transport: Callable | None = None, score_only: bool = False) -> dict:
     """`score_only`: an experiment arm or any non-current version is scored and recorded, nothing else happens."""
@@ -70,14 +83,18 @@ def review_version(sf: sessionmaker, version_id: int, now: datetime, job_id: int
              "i": json.dumps([x.model_dump() for x in r.issues], ensure_ascii=False), "sm": r.summary,
              "rn": r.revision_note or "",
              "c": out.call_id, "m": out.model}).scalar_one()
-        result: dict = {"review_id": rid, "verdict": r.verdict}
+        scores = r.scores.model_dump()
+        result: dict = {"review_id": rid, "verdict": r.verdict, "total": total_score(scores)}
         if score_only:
             s.commit()
             return {**result, "score_only": True}
-        if examples.from_review(s, version_id, r.verdict, r.scores.model_dump()):
+        if examples.from_review(s, version_id, r.verdict, scores):
             result["example_candidate"] = True
-        if r.verdict == "approve" and settings_store.get(s, "review")["ai_ready"]:
+        over_bar = passes_bar(s, r.verdict, scores)
+        if (r.verdict == "approve" or over_bar) and settings_store.get(s, "review")["ai_ready"]:
             result["held"] = pub.ai_approve(s, v["article_id"], rid)
+            if over_bar:
+                result["over_bar"] = True
         elif r.verdict == "revise" and rounds + 1 < MAX_ROUNDS:  # the desk editor gets one go with the notes
             result["revision_job"] = enqueue(s, "draft_generate", {
                 "assignment_id": v["assignment_id"], "mode": "polish",

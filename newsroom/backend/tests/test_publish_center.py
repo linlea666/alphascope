@@ -75,8 +75,8 @@ def test_promote_trial_keeps_the_draft(sf):
     assert body == ZH and status == "approved"
 
 
-def review_out(verdict, publishable=4):
-    return {"verdict": verdict, "scores": {"ai_tone": 4, "native": 4, "hook": 3, "clarity": 4, "style_fit": 4, "risk": 5,
+def review_out(verdict, publishable=4, risk=5):
+    return {"verdict": verdict, "scores": {"ai_tone": 4, "native": 4, "hook": 3, "clarity": 4, "style_fit": 4, "risk": risk,
                                            "publishable": publishable},
             "issues": [{"quote": "开出约3000万美元", "problem": "开头平淡", "fix": "先说他是谁"}] if verdict != "approve" else [],
             "summary": "可以发" if verdict == "approve" else "开头太平", "revision_note": "" if verdict == "approve" else "第一句先抛反差"}
@@ -112,9 +112,10 @@ def test_revise_gets_one_editor_pass_then_a_person_decides(sf):
     from tests.helpers import draft_output
     nr, eid, art = drafted(sf)
     first_review_job(sf, art)
-    prov = FakeProvider(review_out("revise"), draft_output("zh", "这头巨鲸开出约3000万美元 BTC 多单，20倍。",
-                                                          ["position.notional_usd", "position.leverage"]),
-                        review_out("revise"))
+    # total 74, under the default pass mark of 75
+    prov = FakeProvider(review_out("revise", 2), draft_output("zh", "这头巨鲸开出约3000万美元 BTC 多单，20倍。",
+                                                             ["position.notional_usd", "position.leverage"]),
+                        review_out("revise", 2))
     run_jobs(sf, prov)
     with sf() as s:
         reviews = s.execute(text("SELECT count(*) FROM article_review")).scalar()

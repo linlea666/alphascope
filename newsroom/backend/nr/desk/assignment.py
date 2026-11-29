@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from nr import audit, settings_store
 from nr.events.states import InvalidTransition, transition
+from nr.styles import fitting
 
 SQUARES = ("okx_square", "binance_square")  # platforms where the story is the trader (docs/16)
 SQUARE_COLUMN_STYLE = {"okx_multipliers": "zh_square_board", "okx_dark_horses": "zh_square_board",
@@ -19,6 +20,7 @@ SQUARE_COLUMN_STYLE = {"okx_multipliers": "zh_square_board", "okx_dark_horses": 
 def account_fits(s: Session, account_id: int, event_id: int, trial: bool = False) -> tuple[bool, str]:
     """A trial only needs the venue to match: paused accounts and low scores are fine for trying a model out."""
     a = s.execute(text("""SELECT acc.status, acc.allowed_event_classes, acc.min_score, acc.venues, acc.platform,
+                                 acc.enabled_styles, acc.language,
                                  ne.event_class, ne.score, ne.venue, ne.column_key,
                                  EXISTS (SELECT 1 FROM trader t JOIN star_trader st ON st.trader_key = t.trader_key
                                          WHERE t.id = ne.trader_id AND st.active) AS star,
@@ -44,6 +46,8 @@ def account_fits(s: Session, account_id: int, event_id: int, trial: bool = False
         big = Decimal(str(settings_store.get(s, "squares")["big_result_usd"]))
         if a["event_class"] != "liquidation" and not (a["event_class"] == "whale_close" and (a["result_usd"] or 0) >= big):
             return False, "square accounts carry a plain move only for star traders, liquidations and big results"
+    if not trial and a["enabled_styles"] and not fitting(a["enabled_styles"], a["language"], a["event_class"], a["column_key"], a["star"]):
+        return False, "none of this account's enabled styles fits this kind of event"
     if not trial and (a["score"] or 0) < a["min_score"]:
         return False, "score below this account's minimum"
     return True, ""

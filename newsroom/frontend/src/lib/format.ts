@@ -27,3 +27,16 @@ export function shortKey(key: string | null | undefined): string {
   if (key.startsWith("binance:")) return `币安·${key.slice(8)}`;
   return `${key.slice(0, 6)}…${key.slice(-4)}`;
 }
+
+/** The reviewer's seven 1-5 scores as one 0-100 number (mean x 20), as the backend's review.total_score. */
+export function reviewTotal(scores: Record<string, number> | null | undefined): number | null {
+  const vals = Object.values(scores ?? {}).filter((v) => typeof v === "number");
+  return vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 20) : null;
+}
+
+/** "2h 5m" / "40m" since an instant. */
+export function ago(iso: string | null | undefined, now: number): { text: string; hours: number } | null {
+  if (!iso) return null;
+  const min = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000));
+  return { text: min >= 60 ? `${Math.floor(min / 60)}h${min % 60 ? ` ${min % 60}m` : ""}` : `${min}m`, hours: min / 60 };
+}

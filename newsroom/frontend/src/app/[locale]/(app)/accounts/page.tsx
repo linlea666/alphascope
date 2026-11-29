@@ -4,18 +4,26 @@ import { FieldForm, type Field } from "@/components/FieldForm";
 import { Badge, PageHeader, Panel } from "@/components/ui";
 import { nrGet, nrGetOptional } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
-import { platformName, styleLabel } from "@/lib/glossary";
+import { platformName } from "@/lib/glossary";
 import type { Account } from "@/lib/types";
 
 const CLASSES = ["whale_open", "flip", "whale_add", "underwater_add", "whale_close", "liquidation", "near_liquidation", "notable_trader_move"];
 
+type House = { key: string; zh: string | null; en: string | null; languages: string[]; fits: string[]; square: boolean };
+
 export default async function AccountsPage() {
-  const tcl = await getTranslations("classes");
-  const [t, tc, tw, locale, accounts, styles] = await Promise.all([getTranslations("accounts"), getTranslations("common"),
-    getTranslations("statusWords"), getLocale(), nrGet<Account[]>("accounts"), nrGet<{ key: string; name: string }[]>("styles")]);
-  const styleKeys = [...new Set(styles.map((s) => s.key))];
-  const styleOpts = styleKeys.map((k) => ({ value: k, label: styleLabel(styles, k) }));
-  const styleName = (k: string | null) => styleLabel(styles, k);
+  const [tcl, tcol] = await Promise.all([getTranslations("classes"), getTranslations("columnNames")]);
+  const [t, tc, tw, locale, accounts, house] = await Promise.all([getTranslations("accounts"), getTranslations("common"),
+    getTranslations("statusWords"), getLocale(), nrGet<Account[]>("accounts"), nrGet<House[]>("styles/house")]);
+  // what a style fits, in words: event classes, columns, star moves, or everything
+  const fitWord = (f: string) => f === "*" ? t("fitsAll") : f === "star" ? t("fitsStar") : f === "column:*" ? t("fitsColumns")
+    : f.startsWith("column:") ? (tcol.has(f.slice(7)) ? tcol(f.slice(7)) : f.slice(7)) : tcl.has(f) ? tcl(f) : f;
+  const houseName = (h: House) => [h.zh, h.en].filter(Boolean).join(" / ") + (h.languages.includes("en") ? "" : t("zhOnly"));
+  const styleOpts = house.map((h) => ({ value: h.key, label: `${houseName(h)}：${h.fits.map(fitWord).join("、")}` }));
+  const styleNames = (keys: string[] | undefined) => (keys ?? []).map((k) => {
+    const h = house.find((x) => x.key === k);
+    return h ? houseName(h) : k;
+  }).join("、") || t("noStyles");
   const fields = (a?: Account): Field[] => [
     { name: "handle", label: t("handle"), value: a?.handle, required: true },
     { name: "display_name", label: t("name"), value: a?.display_name, required: true },
@@ -30,7 +38,8 @@ export default async function AccountsPage() {
       value: a?.status ?? "paused", help: t("statusHelp") },
     { name: "brand", label: t("brand"), value: a?.brand ?? "AlphaScope" },
     { name: "timezone", label: t("timezone"), value: a?.timezone ?? "UTC", required: true },
-    { name: "style_key", label: t("style"), type: "select", options: styleOpts, value: a?.style_key ?? styleKeys[0], help: t("styleHelp") },
+    { name: "enabled_styles", label: t("style"), type: "multi", value: a?.enabled_styles?.length ? a.enabled_styles
+      : house.filter((h) => !h.square).map((h) => h.key), wide: true, options: styleOpts, help: t("styleHelp") },
     { name: "min_score", label: t("minScore"), type: "number", value: a?.min_score ?? 0 },
     { name: "daily_post_budget", label: t("budget"), type: "number", value: a?.daily_post_budget ?? 5 },
     { name: "min_gap_minutes", label: t("gap"), type: "number", value: a?.min_gap_minutes ?? 60 },
@@ -53,7 +62,7 @@ export default async function AccountsPage() {
       <div className="space-y-5">
         {accounts.map((a, i) => (
           <Panel key={a.id} title={<span>@{a.handle} · {a.display_name} <Badge tone="accent">{platformName(a.platform)}</Badge> <Badge>{(a.venues ?? []).join(", ") || "all"}</Badge> <StateBadge state={a.status} /> <Badge tone={a.authorization_status === "authorized" ? "up" : ["revoked", "expired"].includes(a.authorization_status) ? "down" : "neutral"}>{t("authShort")}：{tw(a.authorization_status)}</Badge></span>}
-            hint={`${a.language === "zh" ? "中文" : "English"} · ${a.timezone} · ${t("style")}：${styleName(a.style_key)}`
+            hint={`${a.language === "zh" ? "中文" : "English"} · ${a.timezone} · ${t("style")}：${styleNames(a.enabled_styles)}`
               + (a.authorization_expires_at ? ` · ${t("authUntil")} ${fmtTime(a.authorization_expires_at, locale, a.timezone)}` : "")}>
             <p className="mb-3 text-sm">{a.positioning}</p>
             <details><summary className="cursor-pointer text-sm text-accent">{t("edit")}</summary>

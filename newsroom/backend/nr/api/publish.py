@@ -17,28 +17,45 @@ from nr.auth.sessions import CurrentUser
 from nr.db import get_session
 from nr.jobs.queue import enqueue
 from nr.publish import service as pub
+from nr.desk.review import MAX_ROUNDS
 from nr.publish.expiry import expires_at
 
 router = APIRouter(prefix="/api", tags=["publish"])
-Tab = Literal["ready", "review", "attention", "writing", "published", "trash"]
+Tab = Literal["ready", "review", "attention", "writing", "published", "trash", "missed"]
 LATEST_REVIEW = """(SELECT r.verdict FROM article_review r WHERE r.article_version_id = a.current_version_id
                     ORDER BY r.id DESC LIMIT 1)"""
 CUR_GUARD = "(SELECT guard_status FROM article_version WHERE id = a.current_version_id)"
+# reviews since the reporter's latest draft, as nr/desk/review.py counts its automatic revision rounds
+ROUNDS = """(SELECT count(*) FROM article_review r JOIN article_version x ON x.id = r.article_version_id
+             WHERE x.article_id = a.id AND x.version_no >= coalesce((SELECT max(version_no) FROM article_version
+               WHERE article_id = a.id AND agent_key LIKE 'reporter%'), 0))"""
+# what makes a draft wait for a person rather than for the AI: a failing guard, a reject, a "revise" with the automatic
+# round used up, an approve the guard held back (near-duplicate), or a draft a person sent to review
+WAITING = f"""({CUR_GUARD} = 'fail' OR {LATEST_REVIEW} = 'reject'
+               OR ({LATEST_REVIEW} = 'revise' AND {ROUNDS} >= {MAX_ROUNDS})
+               OR ({LATEST_REVIEW} = 'approve' AND a.status = 'draft_ready') OR a.status = 'in_review')"""
+# approved drafts that ran out of time in the last day with nobody taking them
+MISSED = """a.status = 'expired' AND a.deleted_at IS NULL AND a.updated_at > now() - interval '24 hours'
+            AND EXISTS (SELECT 1 FROM audit_log l WHERE l.object_type = 'article' AND l.object_id = a.id::text
+                        AND l.action = 'article.approve')"""
 # One plain state per article (docs/18). "ready" is exactly what the RPA / extension API hands out
-# (nr/api/outbound.py READY): approved, in time, account active.
+# (nr/api/outbound.py READY): approved, in time, account active. "review" is only what the AI is still working on.
 TABS = {
     "ready": "a.status = 'approved' AND a.deleted_at IS NULL AND (a.expires_at IS NULL OR a.expires_at > now())",
     "review": f"""a.status IN ('draft_ready', 'in_review', 'changes_requested') AND a.deleted_at IS NULL
-                  AND {CUR_GUARD} IS DISTINCT FROM 'fail' AND {LATEST_REVIEW} IS DISTINCT FROM 'reject'""",
+                  AND NOT coalesce({WAITING}, false)""",
     "attention": f"""a.deleted_at IS NULL AND (a.status = 'stale'
-                     OR (a.status IN ('draft_ready', 'in_review', 'changes_requested')
-                         AND ({CUR_GUARD} = 'fail' OR {LATEST_REVIEW} = 'reject')))""",
+                     OR (a.status IN ('draft_ready', 'in_review', 'changes_requested') AND coalesce({WAITING}, false)))""",
     "writing": "a.status = 'drafting' AND a.deleted_at IS NULL",
     "published": "a.status = 'published'",
     "trash": "(a.deleted_at IS NOT NULL OR a.status IN ('expired', 'killed', 'retracted'))",
+    "missed": MISSED,  # a slice of the trash, shown as a warning above the tabs
 }
 WHY = f"""CASE WHEN a.status = 'stale' THEN 'stale' WHEN {CUR_GUARD} = 'fail' THEN 'guard'
-               WHEN {LATEST_REVIEW} = 'reject' THEN 'rejected' END"""
+               WHEN {LATEST_REVIEW} = 'reject' THEN 'rejected'
+               WHEN {LATEST_REVIEW} = 'revise' AND {ROUNDS} >= {MAX_ROUNDS} THEN 'ai_revise'
+               WHEN {LATEST_REVIEW} = 'approve' AND a.status = 'draft_ready' THEN 'held'
+               WHEN a.status = 'in_review' THEN 'person' END"""
 CARD_SQL = """
     SELECT a.id, a.status, a.language, a.expires_at, a.updated_at, a.deleted_at IS NOT NULL AS deleted,
            acc.id AS account_id, acc.handle, acc.display_name, acc.platform, asg.source,
@@ -48,6 +65,8 @@ CARD_SQL = """
            st.name AS style_name, (SELECT z.name FROM editorial_style z WHERE z.key = 'zh_' || substring(v.style_key from 4) ORDER BY z.version DESC LIMIT 1) AS style_zh, (SELECT count(*) FROM article_version x WHERE x.article_id = a.id) AS n_versions,
            (SELECT t.name FROM api_token t WHERE t.id = a.claimed_by_token) AS claimed_by,
            a.claimed_at, {why} AS why,
+           coalesce((SELECT se.observed_at FROM source_event se WHERE se.id = ne.last_source_event_id), ne.detected_at)
+             AS seen_at,
            (SELECT m.id FROM media_asset m JOIN fact_packet mp ON mp.id = m.fact_packet_id
               WHERE mp.news_event_id = a.news_event_id AND m.template_key = v.card_template AND m.language = a.language
                 AND m.kind = 'card_png' ORDER BY (m.fact_packet_id = v.fact_packet_id) DESC, m.id DESC LIMIT 1) AS card_asset_id,

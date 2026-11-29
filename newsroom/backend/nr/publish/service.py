@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from nr import audit, settings_store
 from nr.articles import versions
+from nr.publish import expiry
 from nr.events.states import InvalidTransition, transition
 
 X_URL = re.compile(r"^https://(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/(\d{5,25})(?:[/?#].*)?$")
@@ -108,6 +109,7 @@ def ai_approve(s: Session, article_id: int, review_id: int) -> str | None:
     if report["status"] == "fail" or any(f["code"] == "NEAR_DUPLICATE_WARN" for f in report["findings"]):
         return "the claims guard wants a person"
     versions.set_status(s, article_id, "approved")
+    expiry.extend_for_ready(s, article_id)
     audit.record(s, "article.approve", "article", article_id, actor_kind="ai", account_id=art["account_id"],
                  after={"review_id": review_id, "guard": report["status"]})
     return None
@@ -130,6 +132,7 @@ def approve(s: Session, article_id: int, user_id: int, ack_duplicate: bool = Fal
         raise HTTPException(409, {"message": "similar to another article: acknowledge to approve", "guard": report})
     s.execute(text("UPDATE article SET status = 'approved', duplicate_ack_by = :u, updated_at = now() WHERE id = :a"),
               {"u": user_id if warns else None, "a": article_id})
+    expiry.extend_for_ready(s, article_id)
     audit.record(s, "article.approve", "article", article_id, user_id=user_id, account_id=art["account_id"],
                  after={"version_id": v["id"], "guard": report["status"], "duplicate_ack": bool(warns)})
     return report

@@ -15,7 +15,7 @@ export type Card = {
   id: number; status: string; language: string; expires_at: string | null; account_id: number; handle: string;
   display_name: string; platform: string; source: string | null; event_id: number; event_class: string; coin: string;
   column_key: string | null; venue: string; n_versions: number; claimed_by: string | null; claimed_at: string | null;
-  why: "stale" | "guard" | "rejected" | null;
+  why: "stale" | "guard" | "rejected" | "ai_revise" | "held" | "person" | null; seen_at: string | null;
   version_id: number; headline: string; body: string; thread: string[] | null; reply_text: string | null;
   style_key: string | null; style_name: string | null; style_zh: string | null; model: string | null; agent_key: string | null; guard_status: string;
   facts_used: string[] | null;

@@ -10,7 +10,7 @@ import { factName, named, styleLabel } from "@/lib/glossary";
 import type { Account } from "@/lib/types";
 
 const TILES = ["ready", "review", "attention"] as const;
-const TABS = ["ready", "review", "attention", "writing", "published", "trash"] as const;
+const TABS = ["ready", "review", "attention", "writing", "published", "trash", "missed"] as const;
 const VENUES = ["hyperliquid", "okx", "binance"] as const;
 type D = { tab: string; cards: Card[]; siblings: Card[]; counts: Record<string, number>; now: string;
   today: { published_today: number }; styles: { key: string; name: string; language: string }[]; agents: string[];
@@ -66,6 +66,11 @@ export default async function PublishPage({ searchParams }: { searchParams: Prom
           {preview && <Link href={q({ pair: pair ? "" : "1" })} className={chip(pair)}>{t("pair")}</Link>}
         </span>
       </div>
+      {(d.counts.missed ?? 0) > 0 && tab !== "missed" && (
+        <div className="mb-3 rounded border border-warn/50 bg-warn/10 px-3 py-2 text-xs">
+          {t("missedBanner", { n: d.counts.missed })} <Link href={q({ tab: "missed" })} className="ml-2 text-accent">{t("missedLink")}</Link>
+        </div>
+      )}
       <p className="mb-3 text-sm text-muted">{t(`tabHint.${tab}`)}</p>
       {tab === "ready" && (
         <div className="mb-3 rounded border border-border bg-panel px-3 py-2 text-xs">

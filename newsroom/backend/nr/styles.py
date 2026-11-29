@@ -213,3 +213,46 @@ HOUSE_EN_V2 = {
     "en_crowd": ["Whale vs the smart money ⚔️\n\n{short address} is now the #{rank} $ETH short among the ~{N} wallets we "
                  "track\n\nBut {n} of the proven timers are long\n\nWho's right?"],
 }
+
+
+# ---- 2026-11-29: an account turns on the house styles it posts in (editorial_account.enabled_styles holds base keys,
+# without the language) and only those produce posts for it. What each one fits: event classes, "column:<key>",
+# "column:*" for any column, "star" for a star trader's move, or "*". With every style on, each reporter's default
+# (settings styles.by_reporter) and each square column's style (assignment.SQUARE_COLUMN_STYLE) still fits.
+FITS = {
+    "whale_alert": ["whale_open", "whale_add", "flip", "whale_close", "liquidation"],
+    "degen": ["underwater_add", "near_liquidation", "liquidation", "whale_open", "whale_add"],
+    "dossier": ["notable_trader_move", "whale_open", "flip"],
+    "portfolio": ["notable_trader_move"],
+    "crowd": ["column:*", "whale_open"],
+    "outcome": ["whale_close", "liquidation", "column:recap", "column:dossier"],
+    "one_liner": ["*"],
+    "square_story": ["*"],
+    "square_board": ["column:okx_multipliers", "column:okx_dark_horses", "column:star_daily"],
+    "square_fall": ["column:okx_fallen", "column:story_turn"],
+    "square_star": ["star", "column:prediction_followup"],
+}
+X_STYLES = ["whale_alert", "degen", "dossier", "portfolio", "crowd", "outcome", "one_liner"]
+SQUARE_STYLES = ["square_story", "square_board", "square_fall", "square_star"]
+# which languages each house style exists in (the squares are Chinese only)
+HOUSE_LANGUAGES = {st["key"][3:]: set() for st in HOUSE + HOUSE_V2 + SQUARE}
+for _st in HOUSE + HOUSE_V2 + SQUARE:
+    HOUSE_LANGUAGES[_st["key"][3:]].add(_st["language"])
+
+
+def base_key(key: str | None) -> str | None:
+    return key[3:] if key and key[:3] in ("zh_", "en_") else key
+
+
+def fits(base: str, language: str, event_class: str, column_key: str | None, star: bool) -> bool:
+    if language not in HOUSE_LANGUAGES.get(base, ()):
+        return False
+    want = FITS.get(base, [])
+    return ("*" in want or event_class in want or (column_key is not None
+            and ("column:*" in want or f"column:{column_key}" in want)) or (star and "star" in want))
+
+
+def fitting(enabled: list[str], language: str, event_class: str, column_key: str | None, star: bool) -> list[str]:
+    """The account's enabled styles that fit this event, the specific ones before the catch-alls."""
+    return sorted((b for b in enabled if fits(b, language, event_class, column_key, star)),
+                  key=lambda b: "*" in FITS.get(b, []))

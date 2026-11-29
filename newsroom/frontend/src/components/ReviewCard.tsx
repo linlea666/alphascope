@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { reviewTotal } from "@/lib/format";
 import type { Review } from "@/lib/types";
 import { Badge } from "./ui";
 
@@ -11,10 +12,12 @@ export function ReviewCard({ review, compact = false }: { review: Review | null 
   const t = useTranslations("review");
   if (!review) return <p className="text-xs text-muted">{t("none")}</p>;
   const tone = review.verdict === "approve" ? "up" : review.verdict === "revise" ? "warn" : "down";
+  const total = reviewTotal(review.scores);
   return (
     <div className="space-y-2 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={tone}>{t(`verdict.${review.verdict}`)}</Badge>
+        {total !== null && <span title={t("totalHint")} className="font-medium">{t("total", { n: total })}</span>}
         <span>{review.summary}</span>
         {review.model && <span className="text-muted">· {review.model}</span>}
       </div>
