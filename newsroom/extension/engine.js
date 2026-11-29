@@ -103,7 +103,8 @@ async function publish(nr, s, ready) {
   if (post.image_url) {
     try { image = await nr.image(post.image_url); } catch (e) {
       await release(nr, id, 'card download failed');
-      return status('error', e.message);
+      await skipFor(id, 15 * MIN, e.message);
+      return status('error', `#${id} ${e.message}，15 分钟后再试`);
     }
   }
   let job = { article_id: id, post, phase: 'composing', mode: s.mode, at: Date.now() };

@@ -216,9 +216,12 @@ def result(article_id: int, body: ResultIn, authorization: str | None = Header(N
 def asset(asset_id: int, authorization: str | None = Header(None), s: Session = Depends(get_session)):
     """A card image, for posts this token may see."""
     t = token_of(s, authorization)
+    # a card is shared by the event's posts in every language: any post this token may take lets it fetch the card
     m = one(s, """SELECT m.file_path, m.template_key, a.account_id FROM media_asset m
                   JOIN fact_packet mp ON mp.id = m.fact_packet_id JOIN article a ON a.news_event_id = mp.news_event_id
-                  WHERE m.id = :i AND m.kind = 'card_png' AND a.status IN ('approved', 'published') LIMIT 1""", {"i": asset_id})
+                  WHERE m.id = :i AND m.kind = 'card_png' AND a.status IN ('approved', 'published')
+                  ORDER BY (cardinality(CAST(:scope AS bigint[])) = 0 OR a.account_id = ANY(:scope)) DESC LIMIT 1""",
+            {"i": asset_id, "scope": t["account_ids"] or []})
     if m is None:
         raise HTTPException(404, "image not found")
     scoped(t, m["account_id"])

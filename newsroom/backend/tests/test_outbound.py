@@ -148,3 +148,27 @@ def test_a_claim_is_refused_before_posting_and_a_claimed_post_is_recorded_after(
         s.commit()
     r = client.post(f"/api/feed/{art}/result", json={"ok": True}, headers=bot)
     assert r.status_code == 200, r.text
+
+
+def test_a_card_shared_by_both_languages_is_served_to_either_scoped_token(client, sf, tmp_path):
+    nr, art = ready(sf)
+    h = login(client, "chief")
+    with sf() as s:  # the same event's card, also used by an approved post for the other account
+        eid, lang = s.execute(text("SELECT news_event_id, language FROM article WHERE id = :a"), {"a": art}).one()
+        packet = s.execute(text("SELECT current_fact_packet_id FROM news_event WHERE id = :e"), {"e": eid}).scalar()
+        png = tmp_path / "card.png"
+        png.write_bytes(b"\x89PNG\r\n\x1a\n")
+        mid = s.execute(text("""INSERT INTO media_asset (fact_packet_id, kind, template_key, template_version, language, brand,
+                                                         data_hash, file_path, sha256)
+                                VALUES (:p, 'card_png', 'x', 'v1', :l, 'default', repeat('0', 64), :f, repeat('0', 64))
+                                RETURNING id"""), {"p": packet, "l": lang, "f": str(png)}).scalar()
+        other = s.execute(text("""INSERT INTO article (news_event_id, account_id, language, status, assignment_id)
+                                  SELECT news_event_id, :en, 'en', 'approved', assignment_id FROM article WHERE id = :a
+                                  RETURNING account_id"""), {"en": nr["en"], "a": art}).scalar()
+        s.commit()
+    zh_acc = client.get("/api/feed/ready", headers={"Authorization": "Bearer " + client.post(
+        "/api/api-tokens", json={"name": "all"}, headers=h).json()["token"]}).json()["posts"][0]["account"]["id"]
+    for acc in (other, zh_acc):
+        tok = client.post("/api/api-tokens", json={"name": f"only {acc}", "account_ids": [acc]}, headers=h).json()["token"]
+        r = client.get(f"/api/feed/assets/{mid}", headers={"Authorization": f"Bearer {tok}"})
+        assert r.status_code == 200, (acc, r.text)
