@@ -22,7 +22,10 @@ from nr.publish.expiry import expires_at
 
 router = APIRouter(prefix="/api", tags=["publish"])
 Tab = Literal["ready", "review", "attention", "writing", "published", "trash", "missed"]
-LATEST_REVIEW = """(SELECT r.verdict FROM article_review r WHERE r.article_version_id = a.current_version_id
+# a review stands for every version with the same text (one carried onto newer facts: nr/articles/stale.py)
+SAME_TEXT = """(SELECT x.id FROM article_version x JOIN article_version c ON c.id = a.current_version_id
+                WHERE x.article_id = a.id AND x.body = c.body AND x.thread IS NOT DISTINCT FROM c.thread)"""
+LATEST_REVIEW = f"""(SELECT r.verdict FROM article_review r WHERE r.article_version_id IN {SAME_TEXT}
                     ORDER BY r.id DESC LIMIT 1)"""
 CUR_GUARD = "(SELECT guard_status FROM article_version WHERE id = a.current_version_id)"
 # reviews since the reporter's latest draft, as nr/desk/review.py counts its automatic revision rounds
@@ -71,7 +74,8 @@ CARD_SQL = """
               WHERE mp.news_event_id = a.news_event_id AND m.template_key = v.card_template AND m.language = a.language
                 AND m.kind = 'card_png' ORDER BY (m.fact_packet_id = v.fact_packet_id) DESC, m.id DESC LIMIT 1) AS card_asset_id,
            (SELECT to_jsonb(r) FROM (SELECT verdict, scores, issues, summary FROM article_review
-              WHERE article_version_id = v.id ORDER BY id DESC LIMIT 1) r) AS review,
+              WHERE article_version_id IN (SELECT x.id FROM article_version x WHERE x.article_id = v.article_id
+                AND x.body = v.body AND x.thread IS NOT DISTINCT FROM v.thread) ORDER BY id DESC LIMIT 1) r) AS review,
            (SELECT to_jsonb(p) FROM (SELECT x_url, reply_url, channel, published_at, matches_version,
                      guard_report->>'status' AS guard_status,
                      (SELECT jsonb_agg(f->>'code') FROM jsonb_array_elements(guard_report->'findings') f
@@ -147,7 +151,9 @@ def revise_by_review(article_id: int, s: Session = Depends(get_session), user: C
     if a["status"] not in ("draft_ready", "changes_requested", "in_review", "approved", "stale"):
         raise HTTPException(409, f"article is {a['status']}")
     r = one(s, """SELECT r.summary, r.revision_note, r.issues FROM article_review r
-                  WHERE r.article_version_id = :v ORDER BY r.id DESC LIMIT 1""", {"v": a["current_version_id"]})
+                  WHERE r.article_version_id IN (SELECT x.id FROM article_version x JOIN article_version c
+                    ON c.id = :v WHERE x.article_id = c.article_id AND x.body = c.body
+                    AND x.thread IS NOT DISTINCT FROM c.thread) ORDER BY r.id DESC LIMIT 1""", {"v": a["current_version_id"]})
     if r is None:
         raise HTTPException(409, "the current version has no AI review yet")
     job = enqueue(s, "draft_generate", {"assignment_id": a["assignment_id"], "user_id": user.id, "mode": "polish",

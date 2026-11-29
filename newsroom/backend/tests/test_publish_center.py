@@ -1,6 +1,7 @@
 """The publishing path for one person: one click to ready, "I posted it" without a link, expired drafts confirmed
 explicitly, trials promoted to real articles."""
 
+import json
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -391,3 +392,52 @@ def test_the_platforms_running_figures_do_not_make_a_draft_stale():
         {"id": "close.realized_pnl_usd", "kind": "realized_pnl", "value": "40000"}]}
     new = {**old, "facts": [{**old["facts"][0], "value": "1.45"}, {**old["facts"][1], "value": "90000"}, old["facts"][2]]}
     assert material_changes(old, new) == []
+
+
+def _new_packet(s, eid, change: dict) -> tuple[int, int]:
+    """A new packet version for the event with some facts' values changed; returns (old id, new id)."""
+    old_id, content = s.execute(text("""SELECT p.id, p.content FROM fact_packet p JOIN news_event e
+                                        ON e.current_fact_packet_id = p.id WHERE e.id = :e"""), {"e": eid}).one()
+    content["facts"] = [{**f, "value": change.get(f["id"], f["value"])} for f in content["facts"]]
+    new_id = s.execute(text("""INSERT INTO fact_packet (news_event_id, version, builder_version, built_at, content,
+                                 content_hash, supersedes_id, change_summary, material, gate_status, blocking_issues)
+                               SELECT news_event_id, version + 1, builder_version, now(), CAST(:c AS jsonb), md5(CAST(:c AS text)),
+                                 id, '{}', true, gate_status, blocking_issues FROM fact_packet WHERE id = :o
+                               RETURNING id"""), {"c": json.dumps(content), "o": old_id}).scalar_one()
+    s.execute(text("UPDATE news_event SET current_fact_packet_id = :p WHERE id = :e"), {"p": new_id, "e": eid})
+    return old_id, new_id
+
+
+def test_a_ready_post_stays_ready_when_the_market_moves_and_other_facts_change(sf):
+    from nr.articles.stale import on_new_packet
+    from nr.articles.versions import current_version
+    nr, eid, art = drafted(sf)
+    with sf() as s:
+        save_version(s, art, Draft(body=ZH + "距强平约9%，浮盈约60万美元。", facts_used=["position.notional_usd"]),
+                     origin="ai")
+        pub.quick_approve(s, art, nr["chief"])
+        expires = s.execute(text("SELECT expires_at FROM article WHERE id = :a"), {"a": art}).scalar()
+        # the mark moved (distance and paper profit with it) and the trader's month changed: not this post's story
+        old, new = _new_packet(s, eid, {"position.liq_distance": "0.07", "position.unrealized_pnl_usd": "400000",
+                                        "trader.month_pnl_usd": "300000"})
+        on_new_packet(s, eid, old, new, ["trader.month_pnl_usd"])
+        s.commit()
+        a = s.execute(text("SELECT status, expires_at FROM article WHERE id = :a"), {"a": art}).one()
+        v = current_version(s, art)
+        assert a == ("approved", expires)
+        assert v["fact_packet_id"] == new and v["guard_status"] != "fail"
+        # and it is still recorded when it goes out, against the latest facts
+        assert pub.mark_published(s, art, nr["chief"], None, NOW, NOW)
+
+
+def test_a_post_whose_own_figure_moved_goes_to_a_person_with_the_reason(sf):
+    from nr.articles.stale import on_new_packet
+    nr, eid, art = drafted(sf)
+    with sf() as s:
+        pub.quick_approve(s, art, nr["chief"])
+        old, new = _new_packet(s, eid, {"position.notional_usd": "45000000", "position.size": "450",
+                                        "change.notional_usd": "45000000", "episode.peak_notional_usd": "45000000"})
+        on_new_packet(s, eid, old, new, ["position.notional_usd", "position.size"])
+        s.commit()
+        status, why = s.execute(text("SELECT status, stale_reason FROM article WHERE id = :a"), {"a": art}).one()
+    assert status == "stale" and "3000万" in why

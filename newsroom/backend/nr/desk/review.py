@@ -40,11 +40,14 @@ def review_version(sf: sessionmaker, version_id: int, now: datetime, job_id: int
         v = s.execute(text("""
             SELECT v.id, v.article_id, v.headline, v.body, v.thread, v.reply_text, v.facts_used, v.style_key,
                    v.fact_packet_id, a.current_version_id, a.status, a.language, a.news_event_id, acc.handle,
+                   (SELECT c.body = v.body AND c.thread IS NOT DISTINCT FROM v.thread FROM article_version c
+                     WHERE c.id = a.current_version_id) AS same_text,
                    acc.display_name, acc.platform, asg.id AS assignment_id
             FROM article_version v JOIN article a ON a.id = v.article_id
             JOIN editorial_account acc ON acc.id = a.account_id JOIN assignment asg ON asg.id = a.assignment_id
             WHERE v.id = :v"""), {"v": version_id}).mappings().first()
-        if v is None or (v["current_version_id"] != v["id"] and not score_only):
+        # a version carried onto newer facts keeps the text: its review still counts (nr/articles/stale.py)
+        if v is None or (v["current_version_id"] != v["id"] and not v["same_text"] and not score_only):
             return {"skipped": "not the current version"}
         style = s.execute(text("""SELECT name, guide, structure FROM editorial_style WHERE key = :k
                                   ORDER BY version DESC LIMIT 1"""), {"k": v["style_key"]}).mappings().first()

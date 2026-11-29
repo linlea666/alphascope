@@ -73,6 +73,20 @@ def style_forbidden(s: Session, style_key: str | None) -> list[str]:
     return list(row or [])
 
 
+def carried_facts(s: Session, article_id: int, packet_id: int, parts: dict[str, str]) -> list[dict]:
+    """The same text, checked before on older facts: the market-driven figures it quoted then (mark price, paper P&L,
+    distance to liquidation, balance...) still stand as a snapshot of that moment. The story's own facts (a size, the
+    leverage, an open or a close) are never carried: they must hold on the latest packet."""
+    from nr.facts.builder import VOLATILE, VOLATILE_PREFIXES
+    thread = [parts[k] for k in sorted((k for k in parts if k.startswith("thread.")), key=lambda k: int(k[7:]))]
+    packets = s.execute(text("""
+        SELECT p.content FROM fact_packet p WHERE p.id <> :p AND p.id IN (
+          SELECT v.fact_packet_id FROM article_version v WHERE v.article_id = :a AND v.body = :b
+            AND coalesce(v.thread, '[]'::jsonb) = CAST(:th AS jsonb))"""),
+        {"a": article_id, "p": packet_id, "b": parts.get("body") or "", "th": json.dumps(thread, ensure_ascii=False)}).scalars()
+    return [f for c in packets for f in c["facts"] if f["id"] in VOLATILE or f["id"].startswith(VOLATILE_PREFIXES)]
+
+
 def guard(s: Session, art: dict, packet_id: int, parts: dict[str, str], facts_used: list[str]) -> dict:
     packet = s.execute(text("SELECT content FROM fact_packet WHERE id = :i"), {"i": packet_id}).scalar_one()
     g = settings_store.get(s, "guard")
@@ -82,7 +96,8 @@ def guard(s: Session, art: dict, packet_id: int, parts: dict[str, str], facts_us
                      current_packet_id=art["current_fact_packet_id"], long_post_allowed=art["long_post_allowed"],
                      allow=g["allow_numbers"], forbidden=style_forbidden(s, art["style_key"]), duplicate=dup,
                      dup_block=g["duplicate_block"], dup_warn=g["duplicate_warn"],
-                     platform=settings_store.get(s, "platforms").get(art["platform"]))
+                     platform=settings_store.get(s, "platforms").get(art["platform"]),
+                     carried=carried_facts(s, art["id"], packet_id, parts))
 
 
 def save_version(s: Session, article_id: int, d: Draft, *, origin: str, user_id: int | None = None,
