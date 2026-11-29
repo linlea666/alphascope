@@ -476,3 +476,14 @@ def test_drafts_the_old_rule_made_stale_come_back_when_their_text_holds(sf):
         st = dict(s.execute(text("SELECT id, status FROM article WHERE id IN (:a, :b)"), {"a": art, "b": other}).all())
         jobs = s.execute(text("SELECT count(*) FROM job WHERE kind = 'draft_review'")).scalar()
     assert st == {art: "approved", other: "draft_ready"} and jobs >= 1  # the unapproved one goes back to review
+
+
+def test_new_facts_do_not_bring_an_expired_draft_back(sf):
+    from nr.articles.stale import on_new_packet
+    nr, eid, art = drafted(sf)
+    with sf() as s:
+        s.execute(text("UPDATE article SET status = 'expired' WHERE id = :a"), {"a": art})
+        old, new = _new_packet(s, eid, {"position.notional_usd": "45000000"})
+        on_new_packet(s, eid, old, new, ["position.notional_usd"])
+        s.commit()
+        assert s.execute(text("SELECT status FROM article WHERE id = :a"), {"a": art}).scalar() == "expired"

@@ -44,11 +44,31 @@ const readBox = (sel) => {
   return out;
 };
 
+// X keeps Post disabled while a picture uploads or the text is too long. (The character-count ring is a progressbar
+// too, always there: only a progressbar inside the attachments means an upload.)
 const buttonReady = (sel) => {
   const b = document.querySelector(sel);
   return !!b && b.getAttribute('aria-disabled') !== 'true' && !b.disabled
-    && !document.querySelector('[role="dialog"] [role="progressbar"]');
+    && !document.querySelector('[role="dialog"] [data-testid="attachments"] [role="progressbar"]');
 };
+
+/** What the composer looks like, for the error message when Post never becomes ready. */
+const composerState = (sel) => {
+  const b = document.querySelector(sel);
+  const d = document.querySelector('[role="dialog"]');
+  return JSON.stringify({ button: b ? (b.getAttribute('aria-disabled') === 'true' || b.disabled ? 'disabled' : 'enabled') : 'missing',
+    uploading: d ? d.querySelectorAll('[data-testid="attachments"] [role="progressbar"]').length : null,
+    images: d ? d.querySelectorAll('[data-testid="attachments"] img').length : null, visible: document.visibilityState });
+};
+
+async function waitReady(tab, timeout, what) {
+  try {
+    await tab.waitFor(buttonReady, [SEL.post], { timeout, what });
+  } catch (e) {
+    const state = await tab.eval(composerState, SEL.post).catch(() => '');
+    throw new StepError(`${e.message} ${state}`);
+  }
+}
 
 /** Opens the composer; whereAmI() can read the login from the page behind it. */
 export async function openComposer(tab) {
@@ -85,7 +105,7 @@ export async function compose(tab, parts, imageB64, name) {
     await tab.waitFor((s) => !!document.querySelector(s), [SEL.box(i)], { what: `串推第 ${i} 条的输入框` });
     await fill(tab, i, parts[i]);
   }
-  await tab.waitFor(buttonReady, [SEL.post], { timeout: 60000, what: '「发布」按钮可用（配图上传完、字数没超）' });
+  await waitReady(tab, 60000, '「发布」按钮可用（配图上传完、字数没超）');
 }
 
 async function fill(tab, i, text) {
@@ -120,7 +140,7 @@ export async function composeReply(tab, url, text) {
   await tab.click(SEL.replyIcon);
   await tab.waitFor((s) => !!document.querySelector(s), [SEL.box(0)], { what: '评论输入框' });
   await fill(tab, 0, text);
-  await tab.waitFor(buttonReady, [SEL.post], { timeout: 20000, what: '评论的「回复」按钮可用' });
+  await waitReady(tab, 20000, '评论的「回复」按钮可用');
 }
 
 /** Looks on the account's own page for a post that starts like `text`; its link, or null. */

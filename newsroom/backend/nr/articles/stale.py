@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 FINAL = ("published", "retracted", "killed")
+GONE = (*FINAL, "expired")  # an expired draft is old news: new facts do not bring it back
 CARRY = ("draft_ready", "in_review", "changes_requested", "approved", "stale")
 
 
@@ -50,10 +51,10 @@ def on_new_packet(s: Session, event_id: int, old_packet_id: int | None, new_pack
     whole = "<event>" in changed or gate != "pass"
     stale, carried = [], []
     for a in arts:
-        if a["status"] in FINAL or a["fact_packet_id"] == new_packet_id:
+        if a["status"] in GONE or a["deleted_at"] is not None or a["fact_packet_id"] == new_packet_id:
             continue
         why = f"facts changed: {', '.join(changed[:8])}"
-        if not whole and a["status"] in CARRY and a["deleted_at"] is None:
+        if not whole and a["status"] in CARRY:
             try:
                 failed = carry(s, a["id"])
             except HTTPException as e:
