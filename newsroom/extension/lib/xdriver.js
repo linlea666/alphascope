@@ -21,7 +21,12 @@ export const tagEl = (kind, i = '') => {
   const byWords = (re) => [...scope.querySelectorAll('button, [role="button"]')]
     .filter((b) => re.test(((b.innerText || '').trim() || b.getAttribute('aria-label') || '').trim()));
   let el = null;
-  if (kind === 'box') el = byId(`tweetTextarea_${i}`) || [...scope.querySelectorAll('[contenteditable="true"]')][i];
+  // an editor of any kind (a rich-text box, a plain-text one, a textarea), the innermost and visible ones in order
+  const boxes = () => [...scope.querySelectorAll('textarea, [contenteditable], [role="textbox"]')]
+    .filter((e) => e.getAttribute('contenteditable') !== 'false' && e.getClientRects().length > 0
+      && (e.tagName === 'TEXTAREA' || e.isContentEditable || e.getAttribute('role') === 'textbox'))
+    .filter((e, _, all) => !all.some((o) => o !== e && e.contains(o)));
+  if (kind === 'box') el = byId(`tweetTextarea_${i}`) || boxes()[i];
   else if (kind === 'post') el = byId('tweetButton') || byId('tweetButtonInline')
     || byWords(/^(发帖|全部发帖|发布|回复|Post|Post all|Reply)$/i).pop();
   else if (kind === 'add') el = byId('addButton') || byWords(/^(添加帖子|添加|Add post|Add)$/i)[0];
@@ -47,7 +52,8 @@ const outline = () => {
     e.isContentEditable && e.getAttribute('contenteditable') ? 'edit' : null, e.getAttribute('href'),
     (e.innerText || '').trim().slice(0, 10)].filter(Boolean).join(':')) : null);
   return JSON.stringify({ url: location.href.slice(0, 60), w: innerWidth, visible: document.visibilityState, dialog: !!d,
-    edit: list(d || document, '[contenteditable="true"]', 3), buttons: list(d, 'button, [role="button"]', 12),
+    edit: list(d || document, 'textarea, [contenteditable], [role="textbox"]', 4),
+    buttons: [...new Set(list(d, 'button, [role="button"]', 40) || [])].slice(0, 16),
     side: list(document, 'header a[href], [role="banner"] a[href], nav a[href]', 12) });
 };
 
@@ -169,6 +175,7 @@ export async function compose(tab, parts, imageB64, name) {
 const readBox = (sel) => {
   const el = document.querySelector(sel);
   if (!el) return null;
+  if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return el.value;
   let out = '';
   const walk = (n) => {
     if (n.nodeType === 3) out += n.nodeValue;
@@ -188,6 +195,12 @@ async function fill(tab, i, text) {
   await find(tab, 'box', i, i ? `串推第 ${i} 条的输入框` : '发帖框');
   await tab.click(SEL.box(i));
   await sleep(300);
+  // a plain textarea takes the whole text, newlines and all, as typed input in one step
+  if (await tab.eval((sel) => document.querySelector(sel)?.tagName === 'TEXTAREA', SEL.box(i))) {
+    await tab.send('Input.insertText', { text });
+    await sleep(500);
+    return;
+  }
   if (await tab.paste(text)) {
     await sleep(600);
     if (norm(await tab.eval(readBox, SEL.box(i))) === norm(text)) return;
