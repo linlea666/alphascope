@@ -201,6 +201,7 @@ export async function compose(tab, parts, imageB64, name) {
   for (let i = 1; i < parts.length; i++) {
     await find(tab, 'add', '', '「添加帖子」按钮');
     await tab.click(SEL.add);
+    await sleep(700);  // X adds the box and scrolls to it
     await find(tab, 'box', i, `串推第 ${i} 条的输入框`);
     await fill(tab, i, parts[i]);
   }
@@ -229,15 +230,20 @@ const readBox = (sel) => {
 
 async function fill(tab, i, text) {
   await find(tab, 'box', i, i ? `串推第 ${i} 条的输入框` : '发帖框');
-  await tab.click(SEL.box(i));
+  const inDialog = await tab.eval(() => !!document.querySelector('[role="dialog"]'));
+  // X puts the cursor in a box it has just added: no click is needed there, and none can go astray
+  const focused = await tab.eval((sel) => { const b = document.querySelector(sel); return !!b && b.contains(document.activeElement); },
+    SEL.box(i));
+  if (!focused) await tab.click(SEL.box(i));
   await sleep(300);
+  if (inDialog && !(await tab.eval(() => !!document.querySelector('[role="dialog"]'))))
+    throw new StepError(`点第 ${i + 1} 条输入框时发帖窗口被关掉了`);
   // a plain textarea takes the whole text, newlines and all, as typed input in one step
   if (await tab.eval((sel) => document.querySelector(sel)?.tagName === 'TEXTAREA', SEL.box(i))) {
     await tab.send('Input.insertText', { text });
     await sleep(500);
     return log(`第 ${i + 1} 条文字已输入`, '文本框，一次输入');
   }
-  const inDialog = await tab.eval(() => !!document.querySelector('[role="dialog"]'));
   if (await tab.paste(text)) {
     // X may take a moment to show what was pasted: look a few times before deciding it didn't take
     let got = '';

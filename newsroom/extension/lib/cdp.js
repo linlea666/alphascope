@@ -100,20 +100,34 @@ export class Tab {
     await sleep(1500);
   }
 
-  /** A real mouse click in the middle of the element. */
+  /** A real mouse click in the middle of the element, once the element is still and nothing covers that point. A
+   *  click placed from a position the page was still scrolling to landed on the composer's backdrop and closed it
+   *  (#190): the point is checked to be the element's own before anything is pressed. */
   async click(selector) {
-    const box = await this.eval((sel) => {
-      const el = document.querySelector(sel);
-      if (!el) return null;
-      el.scrollIntoView({ block: 'center', inline: 'center' });
-      const r = el.getBoundingClientRect();
-      if (!r.width || !r.height) return null;
-      const x = r.left + r.width / 2, y = r.top + r.height / 2;
-      return { x, y, inside: x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight };
-    }, selector);
+    let box = null;
+    for (let k = 0; k < 10; k++) {
+      box = await this.eval((sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        el.scrollIntoView({ block: 'center', inline: 'center' });
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) return null;
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const at = document.elementFromPoint(x, y);
+        return { x, y, inside: x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight,
+          mine: !!at && (el === at || el.contains(at) || at.contains(el)), key: `${Math.round(x)},${Math.round(y)}` };
+      }, selector);
+      if (!box || !box.inside) break;
+      // the same point twice in a row (nothing moving) and it is the element's own: press it
+      if (box.mine && box.key === this.lastPoint) break;
+      this.lastPoint = box.key;
+      await sleep(200);
+    }
+    this.lastPoint = null;
     if (!box) throw new StepError(`找不到可点的元素：${selector}`);
     // a click outside the window is dropped without a word: say so instead of waiting for what never happens
     if (!box.inside) throw new StepError(`要点的按钮在窗口外面，点不到（${selector}）：把浏览器窗口拉宽一些，或关掉侧边栏`);
+    if (!box.mine) throw new StepError(`要点的地方被别的东西挡住了（${selector}），没有点`);
     await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
     await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
     await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 });
