@@ -14,15 +14,33 @@ export const SEL = {
 
 /** Where the page stands: logged out, locked, or logged in as whom. */
 export async function whereAmI(tab) {
-  return tab.waitFor(() => {
-    const url = location.href;
-    if (/\/(login|i\/flow\/login|logout)/.test(url) || document.querySelector('[data-testid="loginButton"]'))
-      return { login: true, url };
-    if (/\/account\/access|\/i\/flow\/(?!login)|captcha|arkose/i.test(url)) return { locked: true, url };
-    const me = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
-    const handle = me && (me.getAttribute('href') || '').replace(/^\//, '').split(/[/?]/)[0];
-    return handle ? { handle, url } : null;
-  }, [], { timeout: 40000, what: 'X 页面加载（读取登录账号）' });
+  try {
+    return await tab.waitFor(() => {
+      const url = location.href;
+      if (/\/(login|i\/flow\/login|logout)/.test(url) || document.querySelector('[data-testid="loginButton"]'))
+        return { login: true, url };
+      if (/\/account\/access|\/i\/flow\/(?!login)|captcha|arkose/i.test(url)) return { locked: true, url };
+      // the profile link in the side bar; else the account switcher's "@handle"; else the narrow layout's avatar link
+      const me = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
+      let handle = me && (me.getAttribute('href') || '').replace(/^\//, '').split(/[/?]/)[0];
+      if (!handle) {
+        const sw = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+        handle = ((sw && sw.textContent) || '').match(/@(\w{1,15})/)?.[1];
+      }
+      if (!handle) {
+        const a = document.querySelector('a[data-testid="DashButton_ProfileIcon_Link"]');
+        handle = a && /^\/\w{1,15}$/.test(a.getAttribute('href') || '') ? a.getAttribute('href').slice(1) : null;
+      }
+      return handle ? { handle, url } : null;
+    }, [], { timeout: 40000, what: 'X 页面加载（读取登录账号）' });
+  } catch (e) {
+    if (tab.detached) throw e;
+    const page = await tab.eval(() => JSON.stringify({ url: location.href.slice(0, 80), title: document.title.slice(0, 40),
+      width: innerWidth, visible: document.visibilityState, nav: !!document.querySelector('nav[role="navigation"]'),
+      ids: [...new Set([...document.querySelectorAll('[data-testid]')].map((n) => n.dataset.testid))].slice(0, 12) }))
+      .catch(() => '');
+    throw new StepError(`${e.message} ${page}`);
+  }
 }
 
 /** The composer's text, read back as it is: text nodes plus the alt text of emoji drawn as images. */

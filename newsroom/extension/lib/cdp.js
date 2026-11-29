@@ -6,9 +6,14 @@ import { parseCreated } from './xparse.js';
 const tabs = new Map();  // tabId -> Tab
 
 chrome.debugger.onEvent.addListener((source, method, params) => tabs.get(source.tabId)?.event(method, params));
+// why the browser let go of the tab, in words a person can act on
+const DETACHED = {
+  canceled_by_user: '浏览器顶部「正在调试此浏览器」提示条被点了「取消」，或 X 标签页被关掉了（发布中不要点取消、不要关那个标签页）',
+  target_closed: 'X 标签页被关掉了',
+};
 chrome.debugger.onDetach.addListener((source, reason) => {
   const t = tabs.get(source.tabId);
-  if (t) { t.detached = reason || 'detached'; tabs.delete(source.tabId); }
+  if (t) { t.detached = DETACHED[reason] || reason || 'detached'; tabs.delete(source.tabId); }
 });
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -29,6 +34,10 @@ export class Tab {
     await t.send('Network.enable');
     await t.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
     await t.send('Page.setWebLifecycleState', { state: 'active' }).catch(() => {});
+    // a desktop-sized page whatever the window (a side panel or a small window makes X switch to its narrow layout,
+    // where the profile link the login is read from is not shown)
+    await t.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+      .catch(() => {});
     return t;
   }
 
