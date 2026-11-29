@@ -116,7 +116,7 @@ async function publish(nr, s, ready) {
     job = { ...job, tabId: tab.id };
     await store.set({ job });
     await X.openComposer(tab);
-    const where = await X.whereAmI(tab);
+    const where = await X.whereAmI(tab, allowed(post));
     if (where.login) throw new Stop('X 没有登录或登录已失效', { everything: true });
     if (where.locked) throw new Stop('X 要求验证（人机验证或账号受限），请到 X 页面处理', { everything: true });
     const me = where.handle;
@@ -231,7 +231,7 @@ async function uncertain(nr, job, tab, why) {
     if (!tab || tab.detached) tab = await openTab(await store.settings());
     if (!job.me) {
       await tab.navigate('https://x.com/home');
-      job.me = (await X.whereAmI(tab)).handle;
+      job.me = (await X.whereAmI(tab, allowed(job.post))).handle;
     }
     if (!job.me) throw new Error('读不到登录的 X 账号');
     url = await X.findOwnPost(tab, job.me, job.post.posts[0]);

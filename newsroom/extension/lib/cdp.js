@@ -60,11 +60,20 @@ export class Tab {
     return r.result.value;
   }
 
-  /** Polls fn in the page until it returns something truthy. */
-  async waitFor(fn, args = [], { timeout = 30000, every = 500, what = '页面元素' } = {}) {
+  /** Runs fn(helper, ...args) in the page: a page function can't import, so a shared helper is passed in. */
+  async evalWith(helper, fn, ...args) {
+    const r = await this.send('Runtime.evaluate', { expression: `((h) => (${fn})(h, ...${JSON.stringify(args)}))(${helper})`,
+      awaitPromise: true, returnByValue: true, userGesture: true });
+    if (r.exceptionDetails) throw new Error('页面脚本出错：' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
+    return r.result.value;
+  }
+
+  /** Polls fn in the page until it returns something truthy (fn(helper, ...args) when a helper is given). */
+  async waitFor(fn, args = [], { timeout = 30000, every = 500, what = '页面元素', helper = null } = {}) {
     const until = Date.now() + timeout;
     for (;;) {
-      const v = await this.eval(fn, ...args).catch((e) => { if (this.detached) throw e; return null; });
+      const v = await (helper ? this.evalWith(helper, fn, ...args) : this.eval(fn, ...args))
+        .catch((e) => { if (this.detached) throw e; return null; });
       if (v) return v;
       if (Date.now() > until) throw new StepError(`等待超时：${what}`);
       await sleep(every);
