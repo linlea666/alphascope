@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAx+eDtdRdOjanGbtZ53IjVd98fe0R6AP1dFCy/U73jRRSJCFFmx+7a4GsUAWDcMnkg5W52v+8hbS7OcJL1zCcxnEclzYZZPRFMpE+rIxIn8EzOIvXjKL++Dz+MOw96mkwZkivSFo50lFK0pU2SV5Gf8R9LRDhkFWComk02tLvjhqz9wwQ1JrDEDBcD4hfNsSah63MNq3ruVELDS7N3tZCjpE/yc7EytsDcvGd+Pfr0X/HBmdJG6fAsRo1+M/rTNVwYzgxteGgC2ZrF1PnSMGSfSNLlG2leRH2e+qc5awYfqQODhWlL7ZU2deLCKiiSNtMha/DCZ5kBadCTa89nCo/iwIDAQAB",
   "name": "AlphaScope 发布助手",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "minimum_chrome_version": "116",
   "description": "自动领取 Newsroom 已通过的稿件，在 X 发出主帖、串推、配图和评论，并回传帖子链接。Chrome 与 Edge 通用。",
   "permissions": ["storage", "sidePanel", "alarms", "notifications", "debugger"],

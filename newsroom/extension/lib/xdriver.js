@@ -73,7 +73,8 @@ const outline = () => {
   return JSON.stringify({ url: location.href.slice(0, 60), w: innerWidth, visible: document.visibilityState, dialog: !!d,
     edit: list(d || document, 'textarea, [contenteditable], [role="textbox"]', 4),
     buttons: [...new Set(list(d || document.querySelector('main'), 'button, [role="button"]', 40) || [])].slice(0, 16),
-    side: list(document, 'header a[href], [role="banner"] a[href], nav a[href]', 12) });
+    side: list(document, 'header a[href], [role="banner"] a[href], nav a[href]', 12),
+    avatars: [...document.querySelectorAll('[data-testid^="UserAvatar-Container-"]')].slice(0, 4).map((e) => e.dataset.testid) });
 };
 
 /** A step that timed out, with what the page looked like. */
@@ -111,6 +112,15 @@ export async function whereAmI(tab, expected = []) {
       via = handle && 'testid DashButton_ProfileIcon_Link';
     }
     if (!handle) {
+      // the composer's own avatar: X names it after the account (UserAvatar-Container-<handle>), and it is there when
+      // the side bar has tucked the profile link away under "More" (2026-11-30, Chrome)
+      let box = document.querySelector('[data-testid="tweetTextarea_0"]');
+      for (let k = 0; k < 14 && box && !box.querySelector('[data-testid^="UserAvatar-Container-"]'); k++) box = box.parentElement;
+      const av = box && box.querySelector('[data-testid^="UserAvatar-Container-"]');
+      const h = av && av.getAttribute('data-testid').slice('UserAvatar-Container-'.length);
+      if (h && /^\w{1,15}$/.test(h)) { handle = h; via = 'testid UserAvatar-Container（发帖框旁的头像）'; }
+    }
+    if (!handle) {
       // a page without those: the side bar's link to the account itself. Posts, dialogs and the "who to follow" column
       // link to other people and never count
       const links = [...document.querySelectorAll('a[href]')].filter((a) => /^\/\w{1,15}$/.test(a.getAttribute('href'))
@@ -146,6 +156,7 @@ const composerState = (tag, ui) => {
   return JSON.stringify({ button: b ? (b.getAttribute('aria-disabled') === 'true' || b.disabled ? 'disabled' : 'enabled') : 'missing',
     uploading: d ? d.querySelectorAll('[data-testid="attachments"] [role="progressbar"]').length : null,
     images: d ? d.querySelectorAll('[data-testid="attachments"] img, img[src^="blob:"]').length : null,
+    boxes: [...document.querySelectorAll('[data-asp^="box"]')].map((x) => (x.value ?? x.innerText ?? '').length),
     visible: document.visibilityState });
 };
 
@@ -238,7 +249,15 @@ async function fill(tab, i, text) {
   await sleep(300);
   if (inDialog && !(await tab.eval(() => !!document.querySelector('[role="dialog"]'))))
     throw new StepError(`点第 ${i + 1} 条输入框时发帖窗口被关掉了`);
-  // a plain textarea takes the whole text, newlines and all, as typed input in one step
+  // X may bring back a draft that never went out: the first box is emptied before anything is put in (text added to
+  // a leftover went past the limit and kept Post disabled, #200). Only the first: emptying a thread part removes it
+  const before = await tab.eval(readBox, SEL.box(i)) || '';
+  if (i === 0 && norm(before)) {
+    log('发帖框里已经有文字（X 恢复的草稿），先清空', before.slice(0, 80));
+    await tab.eval((sel) => { const b = document.querySelector(sel); if (b?.select) b.select(); }, SEL.box(i));
+    if (!(await tab.eval((sel) => document.querySelector(sel)?.tagName === 'TEXTAREA', SEL.box(i)))) await tab.clear();
+  }
+  // a plain textarea takes the whole text, newlines and all, as typed input in one step (replacing what is selected)
   if (await tab.eval((sel) => document.querySelector(sel)?.tagName === 'TEXTAREA', SEL.box(i))) {
     await tab.send('Input.insertText', { text });
     await sleep(500);
